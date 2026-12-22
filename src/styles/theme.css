@@ -1,0 +1,30 @@
+/* Chat surfaces in Stratabin's own violet and navy. Every other colour comes from index.css. */
+:root:not([data-theme="light"]), [data-theme="dark"] {
+  --chat-bg: #0d1118;
+  --chat-panel: #10151d;
+  --chat-head: #151c26;
+  --chat-incoming: #1b2230;
+  --chat-outgoing: #43367a;
+  --chat-list-hover: #151c26;
+  --chat-list-active: #242d3c;
+  --chat-input-bg: #1b2230;
+  --chat-stamp: rgba(255, 255, 255, .66);
+  --chat-read: #8ed0ff;
+  --chat-pattern: .045;
+  --on-primary: #191722;
+}
+
+[data-theme="light"] {
+  --chat-bg: #f2f1f7;
+  --chat-panel: #ffffff;
+  --chat-head: #fafaf8;
+  --chat-incoming: #ffffff;
+  --chat-outgoing: #e9dcfb;
+  --chat-list-hover: #f7f6fb;
+  --chat-list-active: #eeeaf7;
+  --chat-input-bg: #ffffff;
+  --chat-stamp: #625d70;
+  --chat-read: #1668c7;
+  --chat-pattern: .05;
+  --on-primary: #ffffff;
+}

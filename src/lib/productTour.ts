@@ -47,8 +47,8 @@ export const TOUR_STEPS: TourStep[] = [
         body: 'Keep every AI answer with its project. Generate a report with Stratabin AI, paste one in, or upload chat screenshots to save it.' },
     { id: 'sasha', group: 'AI', title: 'Talk to Sasha', path: '/ai/:id?tab=reports', target: '.agent-pill, .agent-orb', tryLabel: 'Try it: open Sasha', guide: 'sasha',
         body: 'Sasha is your voice assistant. Tap here, or turn on “Hey Sasha”, and say what you need: “Create a project for my launch with tasks and a flow map.” Nothing changes until you approve. Sasha is part of Pro.' },
-    { id: 'teams', group: 'Teams', title: 'Plan with your team', path: '/dashboard', guide: 'workspaces',
-        body: 'Create a team workspace from the dashboard menu to share projects, assign daily tasks and chat. Use Connect your AI to save reports from Claude, ChatGPT or Gemini straight into a project.' },
+    { id: 'teams', group: 'Chats', title: 'Work with other people', path: '/chats', guide: 'workspaces',
+        body: 'Tap + to start a group, invite people by email or link, and add a project everyone can edit. Use Connect your AI to save reports from Claude, ChatGPT or Gemini straight into a project.' },
     { id: 'done', group: 'Done', title: 'You’re ready', path: '/dashboard',
         body: 'That’s the whole workspace. Reopen this tour any time from the Guide button or the menu, and read the full features guide for more detail.' },
 ];

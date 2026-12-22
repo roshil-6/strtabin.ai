@@ -8,14 +8,13 @@ const freeFeatures = [
     'Tasks, calendars, and timelines',
     'Project capsules for your own AI',
     'Try Sasha free: 2 chats and 2 voice sessions',
-    'Try teams free: 1 team and 1 shared project for 24 hours',
+    'Free chats and groups, with 1 shared project to try for 24 hours',
 ];
 const proFeatures = [
     'Unlimited active projects',
     'Unlimited timetables, including multiple per project',
-    'Team workspaces',
-    'Shared projects and task assignments',
-    'Team chat and shared insights',
+    'Unlimited shared projects in group chats',
+    'Edit shared projects together, with no time limit',
     'All Free planning tools and AI capsules',
     'Sasha AI chat and voice with daily usage allowances',
 ];
@@ -26,7 +25,7 @@ export default function PricingSection({ signedIn }: { signedIn: boolean }) {
             <div className="relative z-10 max-w-5xl mx-auto">
                 <div className="max-w-2xl mb-10">
                     <p className="text-primary text-xs font-semibold uppercase tracking-widest mb-4">Free & Pro</p>
-                    <h2 id="pricing-title" className="text-3xl md:text-5xl font-bold text-white tracking-tight leading-tight mb-4">Space for your ideas.<br />Room for your team.</h2>
+                    <h2 id="pricing-title" className="text-3xl md:text-5xl font-bold text-white tracking-tight leading-tight mb-4">Space for your ideas.<br />Room for your group.</h2>
                     <p className="text-white/70 text-base leading-relaxed">Start with your personal projects. Pro adds more room to plan and a shared workspace to work together.</p>
                 </div>
                 <div className="grid md:grid-cols-2 gap-5 items-stretch">
@@ -53,7 +52,7 @@ export default function PricingSection({ signedIn }: { signedIn: boolean }) {
                         <div className="mt-auto rounded-xl bg-primary/[0.06] border border-primary/15 p-4 text-sm leading-relaxed text-white/75">Start with Free, or view Pro subscription options.<Link to="/billing" className="block mt-3 text-primary underline underline-offset-4">View plans & billing</Link></div>
                     </article>
                 </div>
-                <p className="mt-6 text-sm text-white/65 leading-relaxed max-w-3xl">Free project and timetable allowances are planned limits and are not enforced yet. Free accounts can try Sasha with 2 chat and 2 voice credits (in-app reports use chat credits) and try a team for 24 hours with one shared project. Pro has daily Sasha allowances and no team limits. Your own AI provider’s subscription and usage limits apply separately.</p>
+                <p className="mt-6 text-sm text-white/65 leading-relaxed max-w-3xl">Free project and timetable allowances are planned limits and are not enforced yet. Free accounts can try Sasha with 2 chat and 2 voice credits (in-app reports use chat credits) and try one shared project in a group chat for 24 hours. Pro has daily Sasha allowances and no shared-project limits. Your own AI provider’s subscription and usage limits apply separately.</p>
             </div>
         </section>
     );

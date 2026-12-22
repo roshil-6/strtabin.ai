@@ -336,7 +336,7 @@ export default function CalendarView() {
                                 {/* Day cells */}
                                 <div className="flex-1 grid grid-cols-7 grid-rows-6 overflow-hidden">
                                     {Array.from({ length: firstDayOfMonth }).map((_, i) => (
-                                        <div key={`e-${i}`} className="border-b border-r border-white/[0.04] bg-[#060606]/40" />
+                                        <div key={`e-${i}`} className="border-b border-r border-white/[0.04] bg-[color-mix(in_srgb,var(--text)_4%,transparent)]" />
                                     ))}
 
                                     {Array.from({ length: daysInMonth }).map((_, i) => {
@@ -355,7 +355,7 @@ export default function CalendarView() {
                                                 onClick={() => handleDayClick(key)}
                                                 className={`
                                                     border-b border-r border-white/[0.04] p-0.5 md:p-2 cursor-pointer transition-all duration-200 relative group
-                                                    ${isWeekend ? 'bg-[#060606]/50' : ''}
+                                                    ${isWeekend ? 'bg-[color-mix(in_srgb,var(--text)_4%,transparent)]' : ''}
                                                     ${isSelected
                                                         ? 'bg-primary/[0.06] z-10 shadow-[inset_0_0_20px_rgba(169,154,233,0.04)]'
                                                         : 'hover:bg-white/[0.03]'
@@ -470,7 +470,7 @@ export default function CalendarView() {
                                             key={i}
                                             onClick={() => handleDayClick(key)}
                                             className={`flex flex-col transition-all duration-200 min-h-[120px] md:min-h-0 md:h-full cursor-pointer relative group
-                                                ${isWeekend ? 'bg-[#060606]/40' : ''}
+                                                ${isWeekend ? 'bg-[color-mix(in_srgb,var(--text)_4%,transparent)]' : ''}
                                                 ${isSelected ? 'bg-primary/[0.04]' : 'hover:bg-white/[0.02]'}
                                             `}
                                         >
@@ -701,7 +701,7 @@ export default function CalendarView() {
                         </div>
 
                         {/* Add Event form */}
-                        <div className="flex-shrink-0 p-4 border-t border-white/[0.05]">
+                        <div className="flex-shrink-0 p-4 lg:pb-16 border-t border-white/[0.05]">
                             <div className={`space-y-3 transition-all duration-300 ${selectedDateKey ? 'opacity-100' : 'opacity-40'}`}>
                                 {/* Quick add to today when no date selected */}
                                 {!selectedDateKey && (

@@ -17,7 +17,8 @@ async function fetchWithAuth(path: string, options: RequestInit = {}, token: str
   return data;
 }
 
-export type ChatUser = { id: number; username: string | null; email: string | null };
+export type ChatUser = { id: number; username: string | null; email: string | null; last_read_at?: string | null };
+export type ChatProject = { ref: string; title: string; addedBy: number | null };
 export type Message = {
   id: number;
   chat_id: number;
@@ -26,6 +27,7 @@ export type Message = {
   type: string;
   sender_username: string | null;
   created_at: string;
+  reply_to_id?: number | null;
   metadata?: string | {
     canvasId?: string;
     canvasName?: string;
@@ -45,9 +47,25 @@ export type Chat = {
   updated_at: string;
   last_message: string | null;
   last_message_at: string | null;
+  last_message_type?: string | null;
+  last_message_metadata?: string | null;
+  last_message_sender_id?: number | null;
+  projects?: ChatProject[];
   otherUser?: ChatUser | null;
   participants?: ChatUser[];
   unread?: number;
+  /** True for groups, also while the only member waits for others to join. */
+  shared?: boolean;
+};
+
+/** Roles, waiting invitations and the plan for a group's shared projects. */
+export type ChatPeople = {
+  admin: boolean;
+  ownerId: number;
+  admins: number[];
+  invitations: { id: number; invitee_email: string | null; invitee_username: string | null }[];
+  inviteCode: string | null;
+  plan: { pro: boolean; trial: boolean; trialEndsAt?: string | null; expired?: boolean } | null;
 };
 
 export const chatService = {
@@ -69,10 +87,6 @@ export const chatService = {
 
   createDirectChat(userId: number, token: string | null) {
     return fetchWithAuth('/api/chats/direct', { method: 'POST', body: JSON.stringify({ userId }) }, token);
-  },
-
-  createGroupChat(workspaceId: number, name: string, memberIds: number[], token: string | null) {
-    return fetchWithAuth('/api/chats/group', { method: 'POST', body: JSON.stringify({ workspaceId, name, memberIds }) }, token) as Promise<{ chat: Chat; chatId: number }>;
   },
 
   getChat(chatId: number, token: string | null) {
@@ -112,6 +126,7 @@ export const chatService = {
       type?: 'text' | 'image' | 'file';
       fileUrl?: string;
       fileName?: string;
+      voiceSeconds?: number;
       projectId?: number;
       projectTitle?: string;
       workspaceId?: number;
@@ -124,6 +139,72 @@ export const chatService = {
       { method: 'POST', body: JSON.stringify(body) },
       token
     );
+  },
+
+  /** A private section for yourself, or a group when memberIds are given. */
+  createSection(data: { name: string; memberIds?: number[]; projectRef?: string; projectTitle?: string; group?: boolean }, token: string | null) {
+    return fetchWithAuth('/api/chats/section', { method: 'POST', body: JSON.stringify(data) }, token) as Promise<{ chat: Chat; chatId: number }>;
+  },
+
+  renameChat(chatId: number, name: string, token: string | null) {
+    return fetchWithAuth(`/api/chats/${chatId}`, { method: 'PATCH', body: JSON.stringify({ name }) }, token) as Promise<{ chat: Chat }>;
+  },
+
+  addMembers(chatId: number, memberIds: number[], token: string | null) {
+    return fetchWithAuth(`/api/chats/${chatId}/members`, { method: 'POST', body: JSON.stringify({ memberIds }) }, token) as Promise<{ chat: Chat }>;
+  },
+
+  getPeople(chatId: number, token: string | null) {
+    return fetchWithAuth(`/api/chats/${chatId}/people`, {}, token) as Promise<ChatPeople>;
+  },
+
+  /** The place this chat's shared projects are created in. */
+  getSpace(chatId: number, token: string | null) {
+    return fetchWithAuth(`/api/chats/${chatId}/space`, { method: 'POST' }, token) as Promise<{ workspaceId: number }>;
+  },
+
+  invite(chatId: number, email: string, token: string | null) {
+    return fetchWithAuth(`/api/chats/${chatId}/invite`, { method: 'POST', body: JSON.stringify({ email }) }, token);
+  },
+
+  cancelInvitation(chatId: number, invitationId: number, token: string | null) {
+    return fetchWithAuth(`/api/chats/${chatId}/invitations/${invitationId}`, { method: 'DELETE' }, token);
+  },
+
+  getInviteCode(chatId: number, token: string | null) {
+    return fetchWithAuth(`/api/chats/${chatId}/invite-link`, { method: 'POST' }, token) as Promise<{ code: string }>;
+  },
+
+  previewInvite(code: string, token: string | null) {
+    return fetchWithAuth(`/api/chat-invites/${encodeURIComponent(code)}`, {}, token) as Promise<{ name: string; people: number }>;
+  },
+
+  joinByCode(code: string, token: string | null) {
+    return fetchWithAuth(`/api/chat-invites/${encodeURIComponent(code)}/join`, { method: 'POST' }, token) as Promise<{ chat: Chat; chatId: number }>;
+  },
+
+  setAdmin(chatId: number, userId: number, admin: boolean, token: string | null) {
+    return fetchWithAuth(`/api/chats/${chatId}/members/${userId}`, { method: 'PATCH', body: JSON.stringify({ admin }) }, token);
+  },
+
+  removeMember(chatId: number, userId: number, token: string | null) {
+    return fetchWithAuth(`/api/chats/${chatId}/members/${userId}`, { method: 'DELETE' }, token) as Promise<{ chat: Chat }>;
+  },
+
+  leaveChat(chatId: number, token: string | null) {
+    return fetchWithAuth(`/api/chats/${chatId}/members/me`, { method: 'DELETE' }, token);
+  },
+
+  linkProject(chatId: number, ref: string, title: string, token: string | null) {
+    return fetchWithAuth(`/api/chats/${chatId}/projects`, { method: 'POST', body: JSON.stringify({ ref, title }) }, token) as Promise<{ chat: Chat }>;
+  },
+
+  unlinkProject(chatId: number, ref: string, token: string | null) {
+    return fetchWithAuth(`/api/chats/${chatId}/projects/${encodeURIComponent(ref)}`, { method: 'DELETE' }, token) as Promise<{ chat: Chat }>;
+  },
+
+  deleteMessage(chatId: number, messageId: number, token: string | null) {
+    return fetchWithAuth(`/api/chats/${chatId}/messages/${messageId}`, { method: 'DELETE' }, token);
   },
 
   markRead(chatId: number, token: string | null) {

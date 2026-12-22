@@ -27,7 +27,7 @@ export default function UserSyncOnLoad() {
         if (!cancelled) {
           const message = error instanceof Error ? error.message : '';
           toast.error(message.includes('Auth service not configured')
-            ? 'Signed in, but team features need the server sign-in configuration.'
+            ? 'Signed in, but chats need the server sign-in configuration.'
             : 'Your account could not connect to the workspace server. Retrying…', { id: 'account-sync', duration: 8000 });
           timer = setTimeout(() => { void sync(); }, 30000);
         }

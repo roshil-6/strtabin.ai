@@ -9,7 +9,6 @@ export default function ProjectPage({ children }: { children: ReactNode }) {
     const { loading, error, retry } = useProjectLoader(id);
     const navigate = useNavigate();
     const location = useLocation();
-    const workspaceId = (location.state as { workspaceId?: number } | null)?.workspaceId;
 
     if (loading || error) return (
         <main className="min-h-[100dvh] theme-page flex items-center justify-center p-6">
@@ -19,7 +18,7 @@ export default function ProjectPage({ children }: { children: ReactNode }) {
                     <p className="text-[var(--text-muted)]">{error}</p>
                     <div className="flex justify-center gap-3">
                         <button onClick={retry} className="px-4 py-2 rounded-lg bg-primary text-black font-semibold">Try again</button>
-                        <button onClick={() => navigate(workspaceId ? `/workspace/${workspaceId}` : '/dashboard')} className="px-4 py-2 rounded-lg border border-[var(--border-strong)]">Back</button>
+                        <button onClick={() => navigate('/chats')} className="px-4 py-2 rounded-lg border border-[var(--border-strong)]">Back</button>
                     </div>
                 </>}
             </div>

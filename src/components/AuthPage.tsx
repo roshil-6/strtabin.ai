@@ -34,7 +34,7 @@ export default function AuthPage() {
         try { sessionStorage.removeItem('stratabin-auth-prefill'); } catch { /* Storage may be blocked. */ }
         if (isLoaded && isSignedIn) {
             clearGuestMode();
-            navigate('/dashboard', { replace: true });
+            navigate('/chats', { replace: true });
         }
     }, [isLoaded, isSignedIn, navigate]);
     return (
@@ -64,11 +64,11 @@ export default function AuthPage() {
                 <section className="auth-form-section" aria-label={signingUp ? 'Create your account' : 'Sign in to Stratabin'}>
                     {!isLoaded && <p className="auth-loading" role="status">Connecting to secure sign-in…</p>}
                     {signingUp
-                        ? <SignUp routing="hash" signInUrl="/auth" fallbackRedirectUrl="/dashboard" appearance={appearance} />
-                        : <SignIn routing="hash" signUpUrl="/auth/sign-up" fallbackRedirectUrl="/dashboard" appearance={appearance} />}
+                        ? <SignUp routing="hash" signInUrl="/auth" fallbackRedirectUrl="/chats" appearance={appearance} />
+                        : <SignIn routing="hash" signUpUrl="/auth/sign-up" fallbackRedirectUrl="/chats" appearance={appearance} />}
                     <div className="auth-guest">
-                        <button type="button" onClick={() => { enableGuestMode(); navigate('/dashboard', { replace: true }); }}>Explore without an account <ArrowRight size={16} /></button>
-                        <p>Guest projects stay in this browser. Sign in for team features.</p>
+                        <button type="button" onClick={() => { enableGuestMode(); navigate('/chats', { replace: true }); }}>Explore without an account <ArrowRight size={16} /></button>
+                        <p>Guest projects stay in this browser. Sign in to use chats.</p>
                     </div>
                 </section>
             </main>

@@ -14,7 +14,6 @@ import {
   MessageCircle,
   Pencil,
   Loader2,
-  UserPlus,
   X,
   Share2,
   Calendar,
@@ -26,7 +25,6 @@ import {
   Briefcase,
   ExternalLink,
   ChevronRight,
-  Network,
   KeyRound,
 } from 'lucide-react';
 import { workspaceService } from '../services/workspaceService';
@@ -92,9 +90,6 @@ export default function ProfilePage() {
   const [editingBio, setEditingBio] = useState(false);
   const [bioDraft, setBioDraft] = useState('');
   const [saving, setSaving] = useState(false);
-  const [inviteModal, setInviteModal] = useState(false);
-  const [workspaces, setWorkspaces] = useState<Array<{ id: number; name: string; type: string; role?: string }>>([]);
-  const [invitingWs, setInvitingWs] = useState<number | null>(null);
   const [showSecurityModal, setShowSecurityModal] = useState(false);
 
   const isOwnProfile = data && currentUserId === data.user.id;
@@ -176,35 +171,9 @@ export default function ProfilePage() {
     try {
       const token = await getToken();
       const { chat } = await chatService.createDirectChat(data.user.id, token);
-      navigate('/community', { state: { openChat: chat } });
+      navigate(`/chats/${chat.id}`);
     } catch {
       toast.error('Could not start chat');
-    }
-  };
-
-  const openInviteModal = async () => {
-    setInviteModal(true);
-    try {
-      const token = await getToken();
-      const { workspaces: ws } = await workspaceService.getWorkspaces(token);
-      setWorkspaces((ws || []).filter((w: { type: string; role?: string }) => w.type === 'team' && w.role === 'admin'));
-    } catch {
-      setWorkspaces([]);
-    }
-  };
-
-  const handleSendInvite = async (workspaceId: number) => {
-    if (!data?.user?.id) return;
-    setInvitingWs(workspaceId);
-    try {
-      const token = await getToken();
-      await workspaceService.inviteMember(workspaceId, { userId: data.user.id }, token);
-      toast.success('Invitation sent');
-      setInviteModal(false);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to send invite');
-    } finally {
-      setInvitingWs(null);
     }
   };
 
@@ -358,13 +327,6 @@ export default function ProfilePage() {
                     <Share2 size={18} />
                     Share profile
                   </button>
-                  <button
-                    onClick={() => navigate('/community')}
-                    className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[var(--border)] text-[var(--text)] hover:bg-[var(--input-bg)] font-bold text-sm transition-all"
-                  >
-                    <Network size={18} />
-                    Community
-                  </button>
                   {clerkUserLoaded && clerkUser && (
                     <button
                       type="button"
@@ -378,7 +340,7 @@ export default function ProfilePage() {
                 </>
               ) : (
                 <>
-                  {data.canChat ? (
+                  {data.canChat && (
                     <button
                       onClick={handleMessage}
                       className="flex items-center gap-2 px-5 py-2.5 bg-[var(--text)] text-[var(--bg-page)] font-bold rounded-xl hover:opacity-90 transition-all text-sm"
@@ -386,22 +348,7 @@ export default function ProfilePage() {
                       <MessageCircle size={18} />
                       Message
                     </button>
-                  ) : (
-                    <button
-                      onClick={openInviteModal}
-                      className="flex items-center gap-2 px-5 py-2.5 bg-[var(--text)] text-[var(--bg-page)] font-bold rounded-xl hover:opacity-90 transition-all text-sm"
-                    >
-                      <UserPlus size={18} />
-                      Connect
-                    </button>
                   )}
-                  <button
-                    onClick={() => navigate('/community')}
-                    className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[var(--border)] text-[var(--text)] hover:bg-[var(--input-bg)] font-bold text-sm transition-all"
-                  >
-                    <Network size={18} />
-                    Community
-                  </button>
                 </>
               )}
             </div>
@@ -420,13 +367,14 @@ export default function ProfilePage() {
                   <div className="py-12 rounded-2xl note-box border border-[var(--border)] text-center">
                     <FolderOpen size={40} className="mx-auto text-[var(--text-dim)] mb-3" />
                     <p className="text-[var(--text-muted)] font-medium">No public projects yet</p>
-                    <p className="text-sm text-[var(--text-dim)] mt-1">Create projects in a workspace to showcase your work.</p>
+                    <p className="text-sm text-[var(--text-dim)] mt-1">Projects you share in group chats stay private to the group.</p>
                   </div>
                 ) : (
                   data.projects.map((p) => (
                     <button
                       key={p.id}
-                      onClick={() => (p as { workspace_id?: number }).workspace_id && navigate(`/workspace/${(p as { workspace_id?: number }).workspace_id}`)}
+                      disabled={!isOwnProfile}
+                      onClick={() => navigate(`/strategy/proj_${p.id}`)}
                       className="w-full p-5 rounded-2xl note-box border border-[var(--border)] hover:border-[var(--border-strong)] transition-all text-left group"
                     >
                       <div className="flex items-start justify-between gap-3">
@@ -483,47 +431,6 @@ export default function ProfilePage() {
           </>
         ) : null}
       </div>
-
-      {inviteModal && data && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => setInviteModal(false)}>
-          <div className="note-box border border-[var(--border)] rounded-2xl p-6 max-w-md w-full shadow-xl" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold text-[var(--text)]">Connect via workspace</h3>
-              <button onClick={() => setInviteModal(false)} className="p-2 rounded-lg text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--input-bg)]">
-                <X size={20} />
-              </button>
-            </div>
-            <p className="text-sm text-[var(--text-muted)] mb-4">
-              Invite <span className="font-bold text-[var(--text)]">{data.user.username || data.user.email || 'this user'}</span> to a team workspace to connect.
-            </p>
-            <div className="space-y-2 max-h-48 overflow-y-auto">
-              {workspaces.length === 0 ? (
-                <div className="py-4">
-                  <p className="text-[var(--text-muted)] text-sm mb-4">Create a team workspace from the Dashboard first.</p>
-                  <button
-                    onClick={() => { setInviteModal(false); navigate('/dashboard'); }}
-                    className="w-full px-4 py-3 bg-[var(--text)] text-[var(--bg-page)] font-bold rounded-xl hover:opacity-90 transition-all"
-                  >
-                    Go to Dashboard
-                  </button>
-                </div>
-              ) : (
-                workspaces.map((w) => (
-                  <button
-                    key={w.id}
-                    onClick={() => handleSendInvite(w.id)}
-                    disabled={invitingWs !== null}
-                    className="w-full flex items-center justify-between p-3 rounded-xl bg-[var(--input-bg)] border border-[var(--border)] hover:border-[var(--border-strong)] text-left disabled:opacity-50"
-                  >
-                    <span className="font-bold text-[var(--text)]">{w.name}</span>
-                    {invitingWs === w.id ? <Loader2 size={18} className="animate-spin text-[var(--text-muted)]" /> : <UserPlus size={18} className="text-[var(--text-muted)]" />}
-                  </button>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
-      )}
 
       {showSecurityModal && (
         <div

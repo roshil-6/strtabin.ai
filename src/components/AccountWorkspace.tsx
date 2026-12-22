@@ -61,7 +61,8 @@ export default function AccountWorkspace({children}:{children:ReactNode}) {
     const [noticeDismissed,setNoticeDismissed]=useState(false);
     const [dismissedError,setDismissedError]=useState('');
     const saveError=saveStatus && saveStatus!=='Saved to your account' && saveStatus!=='Saving your workspace…' ? saveStatus : '';
-    const showNotice=(!noticeDismissed && !!(saveStatus||legacy)) || (!!saveError && saveError!==dismissedError);
+    // Routine “Saving…/Saved” messages would cover page buttons; only problems interrupt.
+    const showNotice=(!noticeDismissed && legacy) || (!!saveError && saveError!==dismissedError);
     const retry=useRef<()=>void>(()=>{});
     useEffect(()=>{
         if(!owner)return;

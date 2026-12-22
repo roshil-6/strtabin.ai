@@ -38,19 +38,18 @@ export const publicFeatures: PublicFeature[] = [
  {category:'AI assistance',title:'Connect Claude, ChatGPT or Gemini',desc:'Add Stratabin as a connector in your AI app, then ask it to save a report to a project. It can list project names and add reports only.'},
  {category:'AI assistance',title:'Saved AI analysis reports',desc:'Keep AI reports with the project they belong to, edit or archive them, and include them in PDF exports.'},
  // Teamwork
- {category:'Teamwork',highlight:true,title:'Team workspaces and assignments',desc:'Create a shared workspace, invite teammates, assign responsibilities, and manage shared projects with admin and member roles.'},
- {category:'Teamwork',title:'Personal and group chat',desc:'Discuss work in direct or group conversations, share insights, and attach project capsules and reports for your teammates.'},
- {category:'Teamwork',title:'Community feed and profiles',desc:'Share work on the community feed, find people in the network and keep a public profile of what you are building.'},
+ {category:'Teamwork',highlight:true,title:'Group chats with shared projects',desc:'Start a group, invite people by email or link, and edit the same projects together. Group admins manage who is in.'},
+ {category:'Teamwork',title:'Messages, voice notes and files',desc:'Talk one-to-one, in groups or in private notes to yourself, with text, voice messages, photos, documents and project capsules.'},
  // Workspace & access
  {category:'Workspace & access',title:'Folders, pinning and merged projects',desc:'Group projects in folders, pin current work, flag blocked projects, duplicate or move projects, and merge related projects together.'},
- {category:'Workspace & access',title:'Account-specific cloud saving',desc:'Signed-in workspaces save to your account with local recovery copies and conflict checks. Guest work stays in that browser. Cloud saving and team features require an internet connection.'},
+ {category:'Workspace & access',title:'Account-specific cloud saving',desc:'Signed-in workspaces save to your account with local recovery copies and conflict checks. Guest work stays in that browser. Cloud saving and chats require an internet connection.'},
  {category:'Workspace & access',title:'Web, mobile and installable app',desc:'Use Stratabin in desktop and mobile browsers, install it as an app in supported browsers, and switch between light and dark themes.'},
 ];
 
 export const publicFaqs = [
  {q:'What is Stratabin?',a:'Stratabin is a docs and project workspace. Write formatted docs and notes, map ideas on visual boards, plan tasks, timelines, calendars and timetables, work with a team, and bring in AI with full project context.'},
  {q:'Can I use Stratabin as a docs workspace?',a:'Yes. Each project holds rich-text pages with headings, lists, quotes, links and colour highlights, organised into parts, sections and notes. You can export any project to PDF and choose which sections to include.'},
- {q:'Is there a workspace for teams?',a:'Create a team workspace, add shared projects, invite members, assign work and discuss it in personal or group chats. Project access depends on workspace membership and permissions.'},
+ {q:'Is there a workspace for teams?',a:'Yes, through group chats. Start a group, invite people by email or link, and add shared projects everyone in the group can edit. Only people in the group can open its projects.'},
  {q:'Can I edit or run software in Stratabin?',a:'No. Coding tools have been removed. Stratabin focuses on docs, project planning, visual brainstorming, tasks, schedules and team collaboration. Sasha helps with project context and reviewed workspace actions.'},
  {q:'How do project capsules work with my own AI?',a:'Select the project context you want to share, then copy or download a capsule. Paste or attach it yourself in ChatGPT, Claude or Gemini. Stratabin does not automatically attach a file to another service or connect your personal AI subscription.'},
  {q:'What does Sasha AI do?',a:'Sasha is the Pro chat and voice assistant. It can brief you on selected project context and propose projects, tasks, reminders and flow maps. You review and apply changes. Daily usage allowances apply; live voice requires a supported browser, microphone permission and internet access.'},
@@ -67,7 +66,7 @@ export type PublicPage = {
 };
 export const publicPages: Record<string, PublicPage> = {
  '/':{label:'Home',title:'Stratabin — Docs & Project Workspace with Flow Maps, Tasks and AI',description:'Stratabin is a docs and project workspace: write rich docs and notes, brainstorm on visual boards, plan tasks and timelines, work as a team, and export to PDF. Free to start.',heading:'The docs and project workspace for ideas, plans and teams'},
- '/features':{label:'Features',title:'Stratabin Features — Docs, Flow Maps, Tasks, Team Workspaces & AI',description:'How every Stratabin tool works, step by step: screenshot to writing, docs, flow boards, tasks, project calendars, timelines, timetables, Sasha AI, AI reports, team workspaces and more.',heading:'Every Stratabin tool, explained'},
+ '/features':{label:'Features',title:'Stratabin Features — Docs, Flow Maps, Tasks, Group Chats & AI',description:'How every Stratabin tool works, step by step: screenshot to writing, docs, flow boards, tasks, project calendars, timelines, timetables, Sasha AI, AI reports, group chats and more.',heading:'Every Stratabin tool, explained'},
  '/docs-workspace':{label:'Docs workspace',title:'Docs Workspace — Write, Organise and Export Project Docs | Stratabin',description:'A docs workspace for project notes and long-form writing: rich-text pages, parts, sections and notes, colour highlights, quick notes and PDF export, beside your tasks and flow maps.',heading:'A docs workspace built around your projects',categories:['Docs & writing','Visual thinking'],
   intro:'Stratabin gives every project its own docs space. Write formatted pages, structure them into parts, sections and notes, and keep the plan, tasks and idea maps right next to the writing.',
   sections:[
@@ -75,12 +74,12 @@ export const publicPages: Record<string, PublicPage> = {
    {heading:'Structure long documents',body:'Split a project into pages, then into parts, sections and notes. A section board shows the whole structure as cards, and each card opens in a floating editor.'},
    {heading:'Share a polished PDF',body:'Export a project to PDF and pick the sections to include: writing, progress, the flow diagram and AI analysis. Each section starts on its own page.'},
   ]},
- '/team-workspace':{label:'Team workspace',title:'Team Workspace for Shared Projects, Docs and Tasks | Stratabin',description:'Create a team workspace in Stratabin: share projects and docs, assign responsibilities, chat one-to-one or in groups, and keep plans, tasks and timelines in one place.',heading:'One workspace for your team’s docs, plans and conversations',categories:['Teamwork','Planning & progress'],
-  intro:'Bring your team into a shared workspace where projects, docs, tasks and discussions live together, instead of scattered across separate tools.',
+ '/team-workspace':{label:'Work together',title:'Group Chats with Shared Projects, Docs and Tasks | Stratabin',description:'Start a group chat in Stratabin and work on the same projects: talk one-to-one or in groups, edit docs together, and keep plans, tasks and timelines beside the conversation.',heading:'Group chats with your docs and plans beside them',categories:['Teamwork','Planning & progress'],
+  intro:'Start a group chat where projects, docs, tasks and discussions live together, instead of scattered across separate tools.',
   sections:[
-   {heading:'Shared projects with clear roles',body:'Create a workspace, invite teammates, and manage shared projects with admin and member roles. Assign responsibilities so everyone knows what is theirs.'},
+   {heading:'Shared projects in every group',body:'Invite people by email or link and add a project to the chat. Everyone in the group can open and edit it, and group admins manage who is in.'},
    {heading:'Talk where the work is',body:'Use direct and group chats to discuss work, and attach project capsules and reports so conversations have the full context.'},
-   {heading:'Plan and track together',body:'Tasks, timelines with phases, calendars and daily execution logs keep the team’s progress visible.'},
+   {heading:'Plan and track together',body:'Tasks, timelines with phases, calendars and daily execution logs keep everyone’s progress visible.'},
   ]},
  '/ai-workspace':{label:'AI workspace',title:'AI Workspace for Project Planning with Full Context | Stratabin',description:'Plan projects with AI that knows your work. Use Sasha AI chat and voice, or send a project capsule to ChatGPT, Claude or Gemini and save the answer back to your docs.',heading:'An AI workspace that knows your whole project',categories:['AI assistance','Docs & writing'],
   intro:'AI is most useful when it can see the plan. Stratabin keeps your docs, tasks, boards and timelines together so AI help starts from full project context.',

@@ -93,32 +93,6 @@ export async function getWorkspace(id) {
     return qGet('SELECT * FROM workspaces WHERE id = ?', [id]);
 }
 
-/** Cheap fingerprint for polling: any change to workspace, members, projects, activity, tasks, or team canvases bumps `revision`. */
-export async function getWorkspaceRevision(workspaceId) {
-    const row = await qGet(
-        `
-        SELECT
-            w.updated_at AS w_u,
-            (SELECT COUNT(*) FROM workspace_members wm WHERE wm.workspace_id = w.id) AS member_count,
-            (SELECT MAX(p.updated_at) FROM projects p WHERE p.workspace_id = w.id) AS p_max,
-            (SELECT MAX(al.created_at) FROM activity_logs al WHERE al.workspace_id = w.id) AS a_max,
-            (SELECT MAX(wm.joined_at) FROM workspace_members wm WHERE wm.workspace_id = w.id) AS m_max,
-            (SELECT MAX(mdt.updated_at) FROM member_daily_tasks mdt WHERE mdt.workspace_id = w.id) AS t_max,
-            (SELECT MAX(pc.updated_at) FROM project_canvases pc
-                INNER JOIN projects pj ON pj.id = pc.project_id WHERE pj.workspace_id = w.id) AS c_max
-        FROM workspaces w WHERE w.id = ?
-    `,
-        [workspaceId]
-    );
-    if (!row) return null;
-    // Keep timestamp aggregates nullable in SQL: PostgreSQL cannot coalesce them
-    // with an empty string. Normalize only after the database returns them.
-    const revision = [row.w_u, row.member_count, row.p_max, row.a_max, row.m_max, row.t_max, row.c_max]
-        .map(value => value instanceof Date ? value.toISOString() : value ?? '')
-        .join('|');
-    return { revision };
-}
-
 export async function updateWorkspace(id, { name, visibility }) {
     const updates = [];
     const params = [];
@@ -216,19 +190,8 @@ export async function acceptInvitation(userId, invitationId) {
     const canAccept = inv.invitee_user_id === userId || inv.invitee_email_normalized === emailNorm;
     if (!canAccept) return false;
 
+    await joinSpace(inv.workspace_id, userId);
     await qRun('UPDATE invitations SET status = ? WHERE id = ?', ['accepted', invitationId]);
-    if (isPostgres()) {
-        await qRun(
-            `INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, ?) ON CONFLICT (workspace_id, user_id) DO NOTHING`,
-            [inv.workspace_id, userId, 'member']
-        );
-    } else {
-        await qRun('INSERT OR IGNORE INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, ?)', [
-            inv.workspace_id,
-            userId,
-            'member',
-        ]);
-    }
     return true;
 }
 
@@ -243,17 +206,6 @@ export async function rejectInvitation(userId, invitationId) {
     return true;
 }
 
-/** Join workspace by ID (team workspaces only). Returns true if joined, false if already member or invalid. */
-export async function joinWorkspaceById(workspaceId, userId) {
-    const ws = await qGet('SELECT * FROM workspaces WHERE id = ?', [workspaceId]);
-    if (!ws || ws.type !== 'team') return false;
-    const existing = await qGet('SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ?', [workspaceId, userId]);
-    if (existing) return false;
-    await qRun('INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, ?)', [workspaceId, userId, 'member']);
-    await qRun(`UPDATE workspaces SET updated_at = ${nowSql()} WHERE id = ?`, [workspaceId]);
-    return true;
-}
-
 // ─── Projects ──────────────────────────────────────────────────────────────
 export async function createProject({ workspaceId, type = 'strategy', title, description, status = 'idea', canvasId, assignedTo }) {
     const result = await qRun(
@@ -262,7 +214,11 @@ export async function createProject({ workspaceId, type = 'strategy', title, des
     `,
         [workspaceId, type, title, description || null, status, canvasId || null, assignedTo || null]
     );
-    return result.lastInsertRowid;
+    const id = result.lastInsertRowid;
+    // A project shared with a group shows up in that group's chat.
+    const space = await qGet('SELECT chat_id FROM chat_spaces WHERE workspace_id = ? AND chat_id IS NOT NULL', [workspaceId]);
+    if (space) await insertChatProject(space.chat_id, null, `proj_${id}`, title);
+    return id;
 }
 
 export async function getProject(id) {
@@ -273,6 +229,7 @@ export async function getProject(id) {
 export async function deleteProject(id) {
     // Reminders store the client canvas id, so they are not covered by a foreign key.
     await qRun('DELETE FROM assistant_reminders WHERE project_id = ?', [`proj_${id}`]);
+    await qRun('DELETE FROM chat_projects WHERE project_ref = ?', [`proj_${id}`]);
     const result = await qRun('DELETE FROM projects WHERE id = ?', [id]);
     return result.changes > 0;
 }
@@ -319,6 +276,7 @@ export async function updateProject(projectId, { title, description, status, ass
     updates.push(`updated_at = ${nowSql()}`);
     params.push(projectId);
     await qRun(`UPDATE projects SET ${updates.join(', ')} WHERE id = ?`, params);
+    if (title) await qRun('UPDATE chat_projects SET title = ? WHERE project_ref = ?', [title, `proj_${projectId}`]);
 }
 
 export async function saveProjectCanvas(projectId, data) {
@@ -351,26 +309,28 @@ export async function getWorkspaceActivity(workspaceId, limit = 30) {
     );
 }
 
-export async function getProfileActivity(userId, limit = 20) {
+/** publicOnly: what a visitor may see. Groups and their projects are private. */
+export async function getProfileActivity(userId, limit = 20, publicOnly = false) {
     return qAll(
         `
         SELECT al.*, w.name as workspace_name, p.title as project_title
         FROM activity_logs al
         LEFT JOIN workspaces w ON w.id = al.workspace_id
         LEFT JOIN projects p ON p.id = al.project_id
-        WHERE al.user_id = ? ORDER BY al.created_at DESC LIMIT ?
+        WHERE al.user_id = ? ${publicOnly ? "AND w.visibility = 'public'" : ''} ORDER BY al.created_at DESC LIMIT ?
     `,
         [userId, limit]
     );
 }
 
-export async function getProfileProjects(userId, limit = 20) {
+export async function getProfileProjects(userId, limit = 20, publicOnly = false) {
     return qAll(
         `
         SELECT p.*, w.name as workspace_name, w.type as workspace_type
         FROM projects p
         JOIN workspace_members wm ON wm.workspace_id = p.workspace_id AND wm.user_id = ?
         JOIN workspaces w ON w.id = p.workspace_id
+        ${publicOnly ? "WHERE w.visibility = 'public'" : ''}
         ORDER BY p.updated_at DESC LIMIT ?
     `,
         [userId, limit]
@@ -519,123 +479,8 @@ export async function cancelWorkspaceInvitation(workspaceId, invitationId) {
 }
 
 // ─── Member daily tasks ────────────────────────────────────────────────────
-export async function getMemberDailyTasks(workspaceId, userId = null, taskDate = null, range = null) {
-    let sql = `
-        SELECT t.*, u.username as assignee_username, a.username as assigned_by_username
-        FROM member_daily_tasks t
-        JOIN users u ON u.id = t.user_id
-        LEFT JOIN users a ON a.id = t.assigned_by
-        WHERE t.workspace_id = ?
-    `;
-    const params = [workspaceId];
-    if (userId) { sql += ' AND t.user_id = ?'; params.push(userId); }
-    if (taskDate) { sql += ' AND t.task_date = ?'; params.push(taskDate); }
-    if (range?.from) { sql += ' AND t.task_date >= ?'; params.push(range.from); }
-    if (range?.to) { sql += ' AND t.task_date <= ?'; params.push(range.to); }
-    sql += ' ORDER BY t.task_date DESC, t.created_at DESC';
-    return qAll(sql, params);
-}
-
-export async function createMemberDailyTask({ workspaceId, userId, taskText, taskDate, assignedBy }) {
-    const result = await qRun(
-        `
-        INSERT INTO member_daily_tasks (workspace_id, user_id, task_text, task_date, assigned_by)
-        VALUES (?, ?, ?, ?, ?) RETURNING id
-    `,
-        [workspaceId, userId, taskText, taskDate, assignedBy || null]
-    );
-    return result.lastInsertRowid;
-}
-
-export async function updateMemberDailyTask(taskId, userId, { taskText, status }) {
-    const task = await qGet('SELECT * FROM member_daily_tasks WHERE id = ?', [taskId]);
-    if (!task) return false;
-    const updates = [];
-    const params = [];
-    if (taskText !== undefined) { updates.push('task_text = ?'); params.push(String(taskText).trim().slice(0, 2000)); }
-    if (status !== undefined) { updates.push('status = ?'); params.push(status === 'done' ? 'done' : 'pending'); }
-    if (updates.length === 0) return true;
-    updates.push(`updated_at = ${nowSql()}`);
-    params.push(taskId);
-    await qRun(`UPDATE member_daily_tasks SET ${updates.join(', ')} WHERE id = ?`, params);
-    return true;
-}
-
-export async function getMemberDailyTaskById(taskId) {
-    return qGet(
-        `
-        SELECT t.*, u.username as assignee_username, a.username as assigned_by_username
-        FROM member_daily_tasks t
-        JOIN users u ON u.id = t.user_id
-        LEFT JOIN users a ON a.id = t.assigned_by
-        WHERE t.id = ?
-    `,
-        [taskId]
-    );
-}
-
-export async function deleteMemberDailyTask(taskId, userId) {
-    const task = await qGet('SELECT * FROM member_daily_tasks WHERE id = ?', [taskId]);
-    if (!task) return false;
-    await qRun('DELETE FROM member_daily_tasks WHERE id = ?', [taskId]);
-    return true;
-}
-
 // ─── Feed (public projects + activity) ─────────────────────────────────────
-export async function getPublicFeed(limit = 50) {
-    const workspaces = await qAll(
-        `
-        SELECT w.*, u.username as owner_username
-        FROM workspaces w
-        JOIN users u ON u.id = w.owner_id
-        WHERE w.visibility = 'public'
-        ORDER BY w.updated_at DESC
-        LIMIT ?
-    `,
-        [limit]
-    );
-
-    const activities = await qAll(
-        `
-        SELECT al.*, u.username, w.name as workspace_name, p.title as project_title
-        FROM activity_logs al
-        JOIN users u ON u.id = al.user_id
-        LEFT JOIN workspaces w ON w.id = al.workspace_id AND w.visibility = 'public'
-        LEFT JOIN projects p ON p.id = al.project_id
-        WHERE w.id IS NOT NULL
-        ORDER BY al.created_at DESC
-        LIMIT ?
-    `,
-        [limit]
-    );
-
-    const projects = await qAll(
-        `
-        SELECT p.*, w.name as workspace_name, w.owner_id, u.username as owner_username, a.username as assigned_to_username
-        FROM projects p
-        JOIN workspaces w ON w.id = p.workspace_id AND w.visibility = 'public'
-        JOIN users u ON u.id = w.owner_id
-        LEFT JOIN users a ON a.id = p.assigned_to
-        ORDER BY p.updated_at DESC
-        LIMIT ?
-    `,
-        [limit]
-    );
-
-    return { workspaces, activities, projects };
-}
-
 // ─── Notifications ─────────────────────────────────────────────────────────
-export async function createNotification({ userId, type, title, body, link, metadata }) {
-    const meta = metadata ? JSON.stringify(metadata) : null;
-    await qRun(
-        `
-        INSERT INTO notifications (user_id, type, title, body, link, metadata) VALUES (?, ?, ?, ?, ?, ?)
-    `,
-        [userId, type, title || null, body || null, link || null, meta]
-    );
-}
-
 export async function getNotifications(userId, unreadOnly = false) {
     if (unreadOnly) {
         return qAll(
@@ -745,22 +590,287 @@ export async function getOrCreateDirectChat(userId1, userId2) {
     return chatId;
 }
 
-/** Create a named conversation from one workspace's current members. */
-export async function createWorkspaceGroupChat(workspaceId, creatorId, name, requestedIds) {
-    const fail = (message, status = 400) => { const error = new Error(message); error.status = status; throw error; };
-    if (!Number.isSafeInteger(workspaceId) || workspaceId < 1 || !(await hasWorkspaceAccess(creatorId, workspaceId))) fail('Workspace access denied.', 403);
-    if (typeof name !== 'string' || !name.trim() || name.trim().length > 100) fail('Use a group name between 1 and 100 characters.');
-    if (!Array.isArray(requestedIds) || requestedIds.length > 99 || requestedIds.some(id => !Number.isSafeInteger(id) || id < 1)) fail('Choose valid workspace members.');
-    const ids = [...new Set([creatorId, ...requestedIds])];
-    if (ids.length < 3) fail('Choose at least two teammates for a group.');
-    const members = new Set((await getWorkspaceMembers(workspaceId)).map(member => member.id));
-    if (ids.some(id => !members.has(id))) fail('Every participant must belong to the selected workspace.', 403);
-    const result = await qRun('INSERT INTO chats (type, name) VALUES (?, ?) RETURNING id', ['group', name.trim()]);
-    const chatId = result.lastInsertRowid;
+const chatError = (message, status = 400) => Object.assign(new Error(message), { status });
+const PROJECT_REF = /^[\w-]{1,100}$/;
+
+/** You can bring in people you already share a group with; anyone else needs an invitation. */
+async function assertContacts(userId, others) {
+    const known = await getUserIdsSharingWorkspaceWith(userId, others);
+    if (others.some(id => !known.has(id))) throw chatError('You can add only people you already share a group with. Invite anyone else by email or link.', 403);
+}
+
+function chatName(name) {
+    if (typeof name !== 'string' || !name.trim() || name.trim().length > 100) throw chatError('Use a name between 1 and 100 characters.');
+    return name.trim();
+}
+
+/** A chat section: just the creator (private notes) or a group with any number of teammates. */
+export async function createChatSection(creatorId, { name, memberIds = [], projectRef, projectTitle, group = false } = {}) {
+    const cleanName = chatName(name);
+    if (!Array.isArray(memberIds) || memberIds.length > 99 || memberIds.some(id => !Number.isSafeInteger(id) || id < 1)) throw chatError('Choose valid people.');
+    const ids = [...new Set([creatorId, ...memberIds])];
+    if (ids.length > 1) await assertContacts(creatorId, ids.slice(1));
+    if (projectRef) {
+        await assertProjectLink(creatorId, projectRef, ids);
+        // Opening the same project twice returns to its existing private chat.
+        if (ids.length === 1) {
+            const existing = await qGet(`SELECT cpr.chat_id AS id FROM chat_projects cpr
+                JOIN chats c ON c.id = cpr.chat_id AND c.type = 'group'
+                JOIN chat_participants cp ON cp.chat_id = c.id AND cp.user_id = ?
+                WHERE cpr.project_ref = ? AND (SELECT COUNT(*) FROM chat_participants x WHERE x.chat_id = c.id) = 1
+                ORDER BY cpr.chat_id LIMIT 1`, [creatorId, projectRef]);
+            if (existing) return existing.id;
+        }
+    }
+    const { lastInsertRowid: chatId } = await qRun('INSERT INTO chats (type, name) VALUES (?, ?) RETURNING id', ['group', cleanName]);
     try {
         await qRun(`INSERT INTO chat_participants (chat_id, user_id) VALUES ${ids.map(() => '(?, ?)').join(',')}`, ids.flatMap(id => [chatId, id]));
+        if (projectRef) await insertChatProject(chatId, creatorId, projectRef, projectTitle || cleanName);
+        if (group || ids.length > 1) await ensureChatSpace(chatId);
     } catch (error) { await qRun('DELETE FROM chats WHERE id = ?', [chatId]); throw error; }
     return chatId;
+}
+
+async function participantIds(chatId) {
+    return (await qAll('SELECT user_id FROM chat_participants WHERE chat_id = ? ORDER BY id', [chatId])).map(row => row.user_id);
+}
+
+async function isChatMember(chatId, userId) {
+    return !!(await qGet('SELECT 1 AS ok FROM chat_participants WHERE chat_id = ? AND user_id = ?', [chatId, userId]));
+}
+
+async function assertProjectLink(userId, ref, memberIds) {
+    if (typeof ref !== 'string' || !PROJECT_REF.test(ref)) throw chatError('Choose a valid project.');
+    const server = /^proj_(\d+)$/.exec(ref);
+    if (server) {
+        const project = await getProject(Number(server[1]));
+        if (!project || !(await hasWorkspaceAccess(userId, project.workspace_id))) throw chatError('You do not have access to that project.', 403);
+        for (const id of memberIds) if (!(await hasWorkspaceAccess(id, project.workspace_id))) throw chatError('Not everyone in this chat can open that project. Create a new shared project here instead.', 403);
+    } else if (memberIds.length > 1) throw chatError('Personal projects cannot be opened by other people. Share a copy, or create a shared project.');
+}
+
+function insertChatProject(chatId, userId, ref, title) {
+    return qRun('INSERT INTO chat_projects (chat_id, project_ref, title, added_by) VALUES (?, ?, ?, ?) ON CONFLICT(chat_id, project_ref) DO NOTHING',
+        [chatId, ref, String(title || 'Untitled project').trim().slice(0, 200) || 'Untitled project', userId]);
+}
+
+export async function linkChatProject(chatId, userId, ref, title) {
+    if (!(await isChatMember(chatId, userId))) throw chatError('Chat not found.', 404);
+    await assertProjectLink(userId, ref, await participantIds(chatId));
+    if (!/^proj_\d+$/.test(String(ref)) && await getChatSpace(chatId)) throw chatError('Personal projects cannot be connected to a group. Share a copy instead.');
+    const linked = await qGet('SELECT COUNT(*) AS count FROM chat_projects WHERE chat_id = ?', [chatId]);
+    if (Number(linked.count) >= 20) throw chatError('A chat can hold up to 20 projects.');
+    await insertChatProject(chatId, userId, ref, title);
+}
+
+export async function unlinkChatProject(chatId, userId, ref) {
+    if (!(await isChatMember(chatId, userId))) throw chatError('Chat not found.', 404);
+    await qRun('DELETE FROM chat_projects WHERE chat_id = ? AND project_ref = ?', [chatId, ref]);
+}
+
+export async function renameChat(chatId, userId, name) {
+    const chat = await qGet('SELECT type FROM chats WHERE id = ?', [chatId]);
+    if (!chat || !(await isChatMember(chatId, userId))) throw chatError('Chat not found.', 404);
+    if (chat.type !== 'group') throw chatError('A direct chat uses the other person’s name.');
+    const clean = chatName(name);
+    await qRun('UPDATE chats SET name = ? WHERE id = ?', [clean, chatId]);
+    const space = await getChatSpace(chatId);
+    if (space) await updateWorkspace(space.id, { name: clean });
+}
+
+/** Personal projects open only for their owner, so they must be disconnected before others join. */
+async function assertNoPersonalProject(chatId) {
+    const personal = await qGet("SELECT 1 AS ok FROM chat_projects WHERE chat_id = ? AND project_ref NOT LIKE 'proj!_%' ESCAPE '!' LIMIT 1", [chatId]);
+    if (personal) throw chatError('This chat is connected to a personal project. Start a new group, or disconnect the project first.');
+}
+
+/**
+ * The space behind a chat: a team workspace holding its shared projects, roles and invitations.
+ * People never see it as a separate thing. It is created the first time a chat needs one.
+ */
+export async function getChatSpace(chatId) {
+    return qGet('SELECT w.*, s.chat_id, s.invite_code FROM chat_spaces s JOIN workspaces w ON w.id = s.workspace_id WHERE s.chat_id = ?', [chatId]);
+}
+
+export async function ensureChatSpace(chatId) {
+    const existing = await getChatSpace(chatId);
+    if (existing) return existing;
+    const people = await qAll('SELECT u.id, u.username FROM chat_participants cp JOIN users u ON u.id = cp.user_id WHERE cp.chat_id = ? ORDER BY cp.id', [chatId]);
+    if (!people.length) throw chatError('Chat not found.', 404);
+    const chat = await qGet('SELECT name FROM chats WHERE id = ?', [chatId]);
+    // The first participant is the person who started the chat.
+    const workspaceId = await createWorkspace({ name: chat.name || people.map(person => person.username || 'Someone').join(' and ').slice(0, 100), type: 'team', ownerId: people[0].id });
+    for (const person of people.slice(1)) await addSpaceMember(workspaceId, person.id);
+    const claimed = await qRun('INSERT INTO chat_spaces (workspace_id, chat_id) VALUES (?, ?) ON CONFLICT(chat_id) DO NOTHING', [workspaceId, chatId]);
+    // Another request created the space at the same moment; keep that one.
+    if (!claimed.changes) await qRun('DELETE FROM workspaces WHERE id = ?', [workspaceId]);
+    return getChatSpace(chatId);
+}
+
+/** Give a team from before chats replaced the Team section its group chat. A chat its people deleted is not brought back. */
+async function ensureSpaceChat(workspace) {
+    const people = [...new Set([workspace.owner_id, ...(await getWorkspaceMembers(workspace.id)).map(member => member.id)])];
+    const { lastInsertRowid: chatId } = await qRun('INSERT INTO chats (type, name) VALUES (?, ?) RETURNING id', ['group', workspace.name]);
+    for (const id of people) await addParticipant(chatId, id);
+    for (const project of await getProjectsForWorkspace(workspace.id)) await insertChatProject(chatId, null, `proj_${project.id}`, project.title);
+    // Its free trial started when the team was created.
+    const claimed = await qRun('INSERT INTO chat_spaces (workspace_id, chat_id, trial_started_at) VALUES (?, ?, ?) ON CONFLICT(workspace_id) DO NOTHING', [workspace.id, chatId, workspace.created_at]);
+    if (!claimed.changes) await qRun('DELETE FROM chats WHERE id = ?', [chatId]);
+}
+
+/** Runs at startup. Safe to repeat: only teams and groups that are not connected yet are touched. */
+export async function connectTeamsAndChats() {
+    const teams = await qAll("SELECT * FROM workspaces w WHERE w.type = 'team' AND NOT EXISTS (SELECT 1 FROM chat_spaces s WHERE s.workspace_id = w.id) ORDER BY w.id");
+    for (const team of teams) await ensureSpaceChat(team);
+    const groups = await qAll(`SELECT c.id FROM chats c WHERE c.type = 'group' AND NOT EXISTS (SELECT 1 FROM chat_spaces s WHERE s.chat_id = c.id)
+        AND (SELECT COUNT(*) FROM chat_participants cp WHERE cp.chat_id = c.id) > 1 ORDER BY c.id`);
+    for (const group of groups) await ensureChatSpace(group.id);
+    return { teams: teams.length, groups: groups.length };
+}
+
+function addSpaceMember(workspaceId, userId) {
+    return qRun('INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, ?) ON CONFLICT(workspace_id, user_id) DO NOTHING', [workspaceId, userId, 'member']);
+}
+
+function addParticipant(chatId, userId) {
+    return qRun('INSERT INTO chat_participants (chat_id, user_id) VALUES (?, ?) ON CONFLICT(chat_id, user_id) DO NOTHING', [chatId, userId]);
+}
+
+/** Add someone to a group's chat and its shared projects together. Returns the chat id. */
+async function joinSpace(workspaceId, userId) {
+    const space = await qGet('SELECT chat_id FROM chat_spaces WHERE workspace_id = ?', [workspaceId]);
+    if (!space?.chat_id) throw chatError('This group no longer exists.', 404);
+    const people = await participantIds(space.chat_id);
+    if (!people.includes(userId) && people.length >= 100) throw chatError('This group is full.');
+    await addSpaceMember(workspaceId, userId);
+    await addParticipant(space.chat_id, userId);
+    return space.chat_id;
+}
+
+async function managedSpace(chatId, userId, message) {
+    const chat = await qGet('SELECT type FROM chats WHERE id = ?', [chatId]);
+    if (!chat || !(await isChatMember(chatId, userId))) throw chatError('Chat not found.', 404);
+    if (chat.type !== 'group') throw chatError('Start a group to add more people.');
+    const space = await getChatSpace(chatId);
+    if (space && !(await canManageMembers(userId, space.id))) throw chatError(message, 403);
+    return space;
+}
+
+export async function addChatMembers(chatId, userId, memberIds) {
+    await managedSpace(chatId, userId, 'Only group admins can add people.');
+    if (!Array.isArray(memberIds) || !memberIds.length || memberIds.some(id => !Number.isSafeInteger(id) || id < 1)) throw chatError('Choose valid people.');
+    const current = await participantIds(chatId);
+    const added = [...new Set(memberIds)].filter(id => !current.includes(id));
+    if (!added.length) return [];
+    if (current.length + added.length > 100) throw chatError('A group can have up to 100 people.');
+    await assertContacts(userId, added);
+    await assertNoPersonalProject(chatId);
+    const space = await ensureChatSpace(chatId);
+    for (const id of added) await joinSpace(space.id, id);
+    return added;
+}
+
+/** The group's roles, waiting invitations and invite link, for its info panel. */
+export async function getChatPeople(chatId, userId) {
+    if (!(await isChatMember(chatId, userId))) throw chatError('Chat not found.', 404);
+    const space = await getChatSpace(chatId);
+    if (!space) return { space: null, admin: true, ownerId: userId, admins: [userId], invitations: [], inviteCode: null };
+    const admin = await canManageMembers(userId, space.id);
+    const admins = (await getWorkspaceMembers(space.id)).filter(member => member.role === 'admin' || member.id === space.owner_id).map(member => member.id);
+    return { space, admin, ownerId: space.owner_id, admins, invitations: admin ? await getPendingWorkspaceInvitations(space.id) : [], inviteCode: admin ? space.invite_code : null };
+}
+
+export async function inviteToChat(chatId, userId, email) {
+    await managedSpace(chatId, userId, 'Only group admins can invite people.');
+    const address = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    if (address.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) throw chatError('Enter a valid email address.');
+    await assertNoPersonalProject(chatId);
+    const space = await ensureChatSpace(chatId);
+    const user = await getUserByEmail(address);
+    if (user && await isChatMember(chatId, user.id)) throw chatError('That person is already in this group.');
+    const waiting = (await getPendingWorkspaceInvitations(space.id)).some(invite => invite.invitee_email?.toLowerCase() === address);
+    if (!waiting) await createInvitation({ workspaceId: space.id, inviterId: userId, inviteeEmail: address });
+    return user?.id ?? null;
+}
+
+export async function cancelChatInvitation(chatId, userId, invitationId) {
+    const space = await managedSpace(chatId, userId, 'Only group admins can cancel invitations.');
+    if (!space || !(await cancelWorkspaceInvitation(space.id, invitationId))) throw chatError('Invitation not found.', 404);
+}
+
+/** A private link anyone can use to join. Removing a person replaces it. */
+export async function getChatInviteCode(chatId, userId) {
+    await managedSpace(chatId, userId, 'Only group admins can share an invite link.');
+    await assertNoPersonalProject(chatId);
+    const space = await ensureChatSpace(chatId);
+    if (space.invite_code) return space.invite_code;
+    await qRun('UPDATE chat_spaces SET invite_code = ? WHERE chat_id = ? AND invite_code IS NULL', [crypto.randomBytes(18).toString('base64url'), chatId]);
+    return (await getChatSpace(chatId)).invite_code;
+}
+
+export async function getInvitePreview(code) {
+    if (typeof code !== 'string' || !/^[\w-]{24}$/.test(code)) return null;
+    return qGet(`SELECT s.workspace_id, w.name, (SELECT COUNT(*) FROM chat_participants cp WHERE cp.chat_id = s.chat_id) AS people
+        FROM chat_spaces s JOIN workspaces w ON w.id = s.workspace_id WHERE s.invite_code = ? AND s.chat_id IS NOT NULL`, [code]);
+}
+
+export async function joinChatByCode(code, userId) {
+    const invite = await getInvitePreview(code);
+    if (!invite) throw chatError('This invite link no longer works. Ask the group for a new one.', 404);
+    return joinSpace(invite.workspace_id, userId);
+}
+
+export async function setChatAdmin(chatId, userId, targetId, admin) {
+    const space = await managedSpace(chatId, userId, 'Only group admins can change admins.');
+    if (!space || !(await updateMemberRole(space.id, targetId, admin ? 'admin' : 'member'))) throw chatError('Could not change this person.');
+}
+
+export async function removeChatMember(chatId, userId, targetId) {
+    const space = await managedSpace(chatId, userId, 'Only group admins can remove people.');
+    if (!space || targetId === userId || !(await isChatMember(chatId, targetId))) throw chatError('Could not remove this person.');
+    if (space.owner_id === targetId) throw chatError('The person who started the group cannot be removed.');
+    await removeWorkspaceMember(space.id, targetId);
+    await qRun('DELETE FROM chat_participants WHERE chat_id = ? AND user_id = ?', [chatId, targetId]);
+    await qRun('UPDATE chat_spaces SET invite_code = NULL WHERE chat_id = ?', [chatId]);
+}
+
+/** Leave a group; when the last person leaves, the chat and its messages are deleted. */
+export async function leaveChat(chatId, userId) {
+    const chat = await qGet('SELECT type FROM chats WHERE id = ?', [chatId]);
+    if (!chat || !(await isChatMember(chatId, userId))) throw chatError('Chat not found.', 404);
+    if (chat.type !== 'group') throw chatError('Direct chats cannot be left.');
+    const space = await getChatSpace(chatId);
+    if (space?.owner_id === userId) {
+        // Hand the group to its longest-standing admin, or otherwise member.
+        const next = (await getWorkspaceMembers(space.id)).find(member => member.id !== userId);
+        if (next) {
+            await qRun('UPDATE workspaces SET owner_id = ? WHERE id = ?', [next.id, space.id]);
+            await qRun("UPDATE workspace_members SET role = 'admin' WHERE workspace_id = ? AND user_id = ?", [space.id, next.id]);
+        }
+    }
+    if (space) await removeWorkspaceMember(space.id, userId);
+    await qRun('DELETE FROM chat_participants WHERE chat_id = ? AND user_id = ?', [chatId, userId]);
+    await qRun('DELETE FROM chats WHERE id = ? AND NOT EXISTS (SELECT 1 FROM chat_participants WHERE chat_id = ?)', [chatId, chatId]);
+}
+
+/** The chat behind a shared project's workspace, so its people can be told about changes. */
+export async function getSpaceChatId(workspaceId) {
+    return (await qGet('SELECT chat_id FROM chat_spaces WHERE workspace_id = ?', [workspaceId]))?.chat_id ?? null;
+}
+
+export async function deleteMessage(chatId, messageId, userId) {
+    if (!(await isChatMember(chatId, userId))) throw chatError('Chat not found.', 404);
+    const result = await qRun('DELETE FROM messages WHERE id = ? AND chat_id = ? AND sender_id = ?', [messageId, chatId, userId]);
+    if (!result.changes) throw chatError('You can delete only your own messages.', 403);
+}
+
+/** @param {number[]} chatIds */
+async function getBatchChatProjects(chatIds) {
+    const map = new Map();
+    if (!chatIds.length) return map;
+    const rows = await qAll(`SELECT chat_id, project_ref, title, added_by FROM chat_projects WHERE chat_id IN (${chatIds.map(() => '?').join(',')}) ORDER BY created_at, project_ref`, chatIds);
+    for (const row of rows) map.set(row.chat_id, [...(map.get(row.chat_id) || []), { ref: row.project_ref, title: row.title, addedBy: row.added_by }]);
+    return map;
 }
 
 /** Compare-and-swap append avoids overwriting simultaneous report submissions. */
@@ -785,10 +895,11 @@ export async function getChatsForUser(userId) {
     return qAll(
         `
         SELECT c.id, c.type, c.name, c.updated_at,
-               (SELECT content FROM messages WHERE chat_id = c.id ORDER BY created_at DESC LIMIT 1) as last_message,
-               (SELECT created_at FROM messages WHERE chat_id = c.id ORDER BY created_at DESC LIMIT 1) as last_message_at
+               m.content AS last_message, m.created_at AS last_message_at, m.type AS last_message_type,
+               m.metadata AS last_message_metadata, m.sender_id AS last_message_sender_id
         FROM chats c
         JOIN chat_participants cp ON cp.chat_id = c.id AND cp.user_id = ?
+        LEFT JOIN messages m ON m.id = (SELECT MAX(id) FROM messages WHERE chat_id = c.id)
         ORDER BY c.updated_at DESC
     `,
         [userId]
@@ -866,20 +977,13 @@ export async function getChatsListEnriched(userId) {
     const chatIds = chats.map((c) => c.id);
     const participantsMap = await getBatchChatParticipants(chatIds);
     const unreadMap = await getBatchUnreadCounts(userId, chatIds);
-    const otherIds = [];
-    for (const cid of chatIds) {
-        const parts = participantsMap.get(cid) || [];
-        const other = parts.find((p) => p.id !== userId);
-        if (other) otherIds.push(other.id);
-    }
-    const uniqueOthers = [...new Set(otherIds)];
-    const shareSet = await getUserIdsSharingWorkspaceWith(userId, uniqueOthers);
-
+    const projectsMap = await getBatchChatProjects(chatIds);
+    const spaces = await qAll(`SELECT chat_id FROM chat_spaces WHERE chat_id IN (${chatIds.map(() => '?').join(',')})`, chatIds);
+    const shared = new Set(spaces.map(space => Number(space.chat_id)));
     return chats
         .map((c) => {
             const participants = participantsMap.get(c.id) || [];
             const otherUser = participants.find((p) => p.id !== userId) || null;
-            if (c.type === 'direct' && otherUser && !shareSet.has(otherUser.id)) return null;
             const chat = {
                 id: c.id,
                 type: c.type,
@@ -887,15 +991,20 @@ export async function getChatsListEnriched(userId) {
                 updated_at: c.updated_at,
                 last_message: c.last_message,
                 last_message_at: c.last_message_at,
+                last_message_type: c.last_message_type,
+                last_message_metadata: c.last_message_metadata,
+                last_message_sender_id: c.last_message_sender_id,
+                projects: projectsMap.get(c.id) || [],
             };
             return {
                 ...chat,
                 participants,
                 otherUser,
                 unread: unreadMap.get(c.id) ?? 0,
+                // A group stays shared while its invitations are still unanswered.
+                shared: shared.has(Number(c.id)),
             };
-        })
-        .filter(Boolean);
+        });
 }
 
 export async function getChatWithParticipants(chatId, userId) {
@@ -906,7 +1015,7 @@ export async function getChatWithParticipants(chatId, userId) {
 
     const participants = await qAll(
         `
-        SELECT u.id, u.username, u.email FROM chat_participants cp
+        SELECT u.id, u.username, u.email, cp.last_read_at FROM chat_participants cp
         JOIN users u ON u.id = cp.user_id
         WHERE cp.chat_id = ?
     `,
@@ -914,7 +1023,8 @@ export async function getChatWithParticipants(chatId, userId) {
     );
 
     const otherUser = participants.find((p) => p.id !== userId);
-    return { ...chat, participants, otherUser: otherUser || null };
+    const projects = (await getBatchChatProjects([chatId])).get(chatId) || [];
+    return { ...chat, participants, otherUser: otherUser || null, projects, shared: !!(await getChatSpace(chatId)) };
 }
 
 export async function getMessages(chatId, userId, beforeId = null, limit = 50) {

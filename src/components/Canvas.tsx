@@ -65,7 +65,7 @@ export default function Canvas() {
                         </section>
                     </div>
                 </> : <>
-                    {(board || wide) && <div className="manuscript-toolbar studio-bar">
+                    {(board || wide) && <div className={`manuscript-toolbar studio-bar${board ? ' flow-switch' : ''}`}>
                         {board ? <div role="group" aria-label="Flow workspace"><button aria-pressed={!sceneBoard} onClick={() => setSceneBoard(false)}>Brainstorming</button><button aria-pressed={sceneBoard} onClick={() => setSceneBoard(true)}>Parts &amp; sections</button></div> : <span className="studio-split-label">Writing</span>}
                         {splitToggle}
                     </div>}

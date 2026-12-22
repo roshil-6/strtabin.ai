@@ -24,7 +24,7 @@ import type { LiveVoiceClient } from '../lib/liveVoiceClient';
 import type { AssistantScreen, VoiceDecision } from '../lib/voiceProtocol';
 import './PersonalAssistant.css';
 import { projectBoardPatch } from '../lib/boardOperations';
-import { planAssistantActions, planWorkspaceActions, undoAssistantActions, undoWorkspaceActions, WORKSPACE_ACTIONS, VIEW_ACTIONS, TEAM_ACTIONS, type AssistantAction, type AssistantUndo } from '../lib/assistantActions';
+import { planAssistantActions, planWorkspaceActions, undoAssistantActions, undoWorkspaceActions, WORKSPACE_ACTIONS, VIEW_ACTIONS, type AssistantAction, type AssistantUndo } from '../lib/assistantActions';
 
 type Message = { id: string; role: 'user' | 'assistant'; text: string; actions?: AssistantAction[]; undo?: AssistantUndo; after?: string; projectId?: string; applied?: boolean };
 type ApplyResult = { status: 'applied' | 'failed' | 'cancelled'; summary?: string; reason?: string; executed: boolean };
@@ -39,7 +39,7 @@ function screenPath(screen: string, projectId: string) {
         case 'reports': return projectId ? `/ai/${id}?tab=reports` : '/reports';
         case 'calendar': return projectId ? `/calendar/${id}` : '/calendar';
         case 'timetable': return '/timetable';
-        case 'community': return '/community';
+        case 'chats': return '/chats';
         case 'ai': return projectId ? `/ai/${id}` : '/ai';
         case 'billing': return '/billing';
         case 'overview': return `/project/${id}`;
@@ -76,27 +76,11 @@ const describeAction = (action: AssistantAction): string => {
         case 'rename_folder': return `rename a folder to “${action.text}”`;
         case 'arrange_flow': return `arrange the flow map ${action.text}ly`;
         case 'set_layout': return `switch the layout to ${action.text}`;
-        case 'add_duty': return `add team duty “${action.text}”`;
-        case 'complete_duty': return 'mark a team duty done';
-        case 'assign_project': return action.taskId ? 'assign the project to a teammate' : 'unassign the project';
         case 'open_screen': return `open ${action.text}`;
         default: return 'open the project';
     }
 };
 const describePlan = (actions: AssistantAction[]) => actions.map(describeAction);
-/** "Write launch notes → Asha, Design team" instead of raw IDs on the approval card. */
-const teamActionLabel = (action: AssistantAction, teams: TeamSnapshot[], projectId: string) => {
-    const [teamId, second] = action.taskId.trim().split(':').map(Number);
-    if (action.type === 'assign_project') {
-        const team = teams.find(item => item.projects.some(project => `proj_${project.id}` === projectId));
-        const member = team?.members.find(item => item.id === Number(action.taskId));
-        return action.taskId ? `→ ${member?.username || 'a teammate'}${team ? ` (${team.name})` : ''}` : 'No one';
-    }
-    const team = teams.find(item => item.id === teamId);
-    if (action.type === 'complete_duty') return team?.duties.find(duty => duty.id === second)?.task_text || 'Duty no longer available';
-    const member = second ? team?.members.find(item => item.id === second)?.username || 'a teammate' : 'you';
-    return `${action.text} → ${member}${team ? `, ${team.name}` : ''}${action.date ? '' : ' · today'}`;
-};
 /** Everything an approved plan can change, to detect later edits before an undo. */
 const fingerprint = (project: unknown, calendar: unknown, workspace: { folders: unknown; dailyExecutionLogs: unknown }, undo?: AssistantUndo) => {
     const { updatedAt: _ignored, ...rest } = (project || {}) as { updatedAt?: number };
@@ -132,7 +116,7 @@ function AssistantSession({ fullPage }: {fullPage:boolean}) {
     const [accessAttempt, setAccessAttempt] = useState(0);
     const [cloudProjects,setCloudProjects] = useState<Project[]>([]);
     const { setTheme } = useTheme();
-    // Team workspaces for Sasha's snapshot, refreshed at most every 30 seconds and after team changes.
+    // Group chats for Sasha's snapshot, refreshed at most every 30 seconds and after shared changes.
     const teamCache = useRef<{ at: number; owner: string; teams: TeamSnapshot[] } | null>(null);
     const [teamList, setTeamList] = useState<TeamSnapshot[]>([]);
     const [projectId, setProjectId] = useState('');
@@ -167,7 +151,7 @@ function AssistantSession({ fullPage }: {fullPage:boolean}) {
         const seen = new Set(local.map(project => project.id));
         const cloud = cloudProjects.filter(project => !seen.has(`proj_${project.id}`)).map(project => {
             const row = project as Project & { workspace_type?: string; workspace_name?: string };
-            return { id: `proj_${project.id}`, name: project.title, ...(row.workspace_type === 'team' ? { team: row.workspace_name || 'Team' } : {}) };
+            return { id: `proj_${project.id}`, name: project.title, ...(row.workspace_type === 'team' ? { team: row.workspace_name || 'Group' } : {}) };
         });
         return [...local, ...cloud];
     }, [canvases, cloudProjects]);
@@ -227,7 +211,7 @@ function AssistantSession({ fullPage }: {fullPage:boolean}) {
         utterance.onerror = event => { if (event.error !== 'interrupted' && event.error !== 'canceled') setError('Read-aloud could not start. Try again or use the text reply.'); };
         window.speechSynthesis.speak(utterance);
     };
-    const close = () => { voice.current?.stop(); if (fullPage) navigate('/dashboard'); setOpen(false); window.speechSynthesis?.cancel(); launcher.current?.focus(); };
+    const close = () => { voice.current?.stop(); if (fullPage) navigate('/chats'); setOpen(false); window.speechSynthesis?.cancel(); launcher.current?.focus(); };
     const reset = () => { voice.current?.stop(); request.current?.abort(); request.current = null; locked.current = false; setBusy(false); setMessages([]); setError(''); window.speechSynthesis?.cancel(); };
     const directory = () => projects.map(item => ({ ...item, project: useStore.getState().canvases[item.id] }));
     const loadTeams = async (force = false): Promise<TeamSnapshot[]> => {
@@ -235,13 +219,11 @@ function AssistantSession({ fullPage }: {fullPage:boolean}) {
         if (!force && cached && cached.owner === userId && Date.now() - cached.at < 30000) return cached.teams;
         const token = await getToken();
         const list = (await workspaceService.getWorkspaces(token)).workspaces as { id: number; type: string }[];
-        const today = new Date(); const date = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
         const loaded = await Promise.allSettled(list.filter(item => item.type === 'team').slice(0, 6).map(async item => {
-            const [detail, duties] = await Promise.all([workspaceService.getWorkspace(item.id, token), workspaceService.getDailyTasks(item.id, token, { date }).catch(() => ({ tasks: [] }))]);
+            const detail = await workspaceService.getWorkspace(item.id, token);
             return { id: item.id, name: detail.workspace.name, role: detail.currentUserRole, me: detail.currentUserId, plan: detail.plan || null,
                 members: detail.members.map(member => ({ id: member.id, username: member.username, role: member.role })),
-                projects: detail.projects.map(project => ({ id: project.id, title: project.title, status: project.status, assigned_to: project.assigned_to, assigned_to_username: project.assigned_to_username })),
-                duties: (duties.tasks || []) } as TeamSnapshot;
+                projects: detail.projects.map(project => ({ id: project.id, title: project.title, status: project.status })) } as TeamSnapshot;
         }));
         const teams = loaded.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
         teamCache.current = { at: Date.now(), owner: userId || '', teams };
@@ -249,39 +231,23 @@ function AssistantSession({ fullPage }: {fullPage:boolean}) {
         return teams;
     };
     const teamOf = (id: string, teams: TeamSnapshot[]) => teams.find(team => team.projects.some(project => `proj_${project.id}` === id));
-    /** Team changes go to the server, which checks the user's team role. They are shared and not undoable here. */
+    /** The stage and name of a shared project live on the server, for everyone in the group. Not undoable here. */
     const runTeamActions = async (actions: AssistantAction[], id: string) => {
-        const teams = await loadTeams();
+        const shared = actions.filter(action => action.type === 'set_stage' || action.type === 'rename_project');
+        if (!shared.length || !/^proj_\d+$/.test(id) || !teamOf(id, await loadTeams())) return [];
         const token = await getToken();
-        const team = id ? teamOf(id, teams) : undefined;
-        const projectNumber = id && /^proj_\d+$/.test(id) ? Number(id.slice(5)) : 0;
         const done: string[] = [];
-        for (const action of actions) {
-            if (action.type === 'add_duty' || action.type === 'complete_duty') {
-                const [teamId, second] = action.taskId.trim().split(':').map(Number);
-                const target = teams.find(item => item.id === teamId);
-                if (!target) throw new Error('That team is not in your list. Ask again.');
-                if (action.type === 'add_duty') {
-                    if (second && !target.members.some(member => member.id === second)) throw new Error(`That person is not a member of “${target.name}”.`);
-                    await workspaceService.createDailyTask(teamId, { taskText: action.text.trim(), ...(second ? { userId: second } : {}), ...(action.date ? { taskDate: action.date } : {}) }, token);
-                } else await workspaceService.updateDailyTask(teamId, second, { status: 'done' }, token);
-                done.push(describeAction(action));
-            }
-            if (action.type === 'assign_project' || (team && projectNumber && (action.type === 'set_stage' || action.type === 'rename_project'))) {
-                if (!team || !projectNumber) throw new Error('Only team projects can be assigned. Select a team project first.');
-                const member = Number(action.taskId.trim());
-                if (action.type === 'assign_project' && member && !team.members.some(item => item.id === member)) throw new Error(`That person is not a member of “${team.name}”.`);
-                const status = action.text.trim().toLowerCase().replace('in progress', 'executing').replace('done', 'completed');
-                await workspaceService.updateProject(projectNumber, action.type === 'assign_project' ? { assignedTo: member || null } : action.type === 'set_stage' ? { status: status as Project['status'] } : { title: action.text.trim() }, token);
-                if (action.type !== 'rename_project') done.push(describeAction(action));
-            }
+        for (const action of shared) {
+            const status = action.text.trim().toLowerCase().replace('in progress', 'executing').replace('done', 'completed');
+            await workspaceService.updateProject(Number(id.slice(5)), action.type === 'set_stage' ? { status: status as Project['status'] } : { title: action.text.trim() }, token);
+            if (action.type === 'set_stage') done.push(describeAction(action));
         }
-        if (done.length) teamCache.current = null;
+        teamCache.current = null;
         return done;
     };
-    /** Plans Sasha can fully undo, on the user's own projects. Team, server-side and new-project plans wait for Apply. */
+    /** Plans Sasha can fully undo, on the user's own projects. Shared, server-side and new-project plans wait for Apply. */
     const canAutoApply = (actions: AssistantAction[], target: string) => actions.length > 0
-        && !actions.some(action => action.type === 'create_project' || TEAM_ACTIONS.includes(action.type))
+        && !actions.some(action => action.type === 'create_project')
         && !(target && teamOf(target, teamList))
         && !projects.find(item => item.id === target && 'team' in item);
     /** Layout changes and navigation apply right away. */
@@ -405,7 +371,7 @@ function AssistantSession({ fullPage }: {fullPage:boolean}) {
                 let workspace = teamId
                     ? teams.workspaces.find((item: {id:number;type:string}) => item.id === teamId && item.type === 'team')
                     : teams.workspaces.find((item: {type:string;role?:string}) => item.type === 'individual' && item.role === 'admin');
-                if (teamId && !workspace) throw new Error('That team is not in your list.');
+                if (teamId && !workspace) throw new Error('That group is not in your list.');
                 if (!workspace) {const result = await workspaceService.createWorkspace({name:'My projects',type:'individual',visibility:'private'},token); workspace = result.workspace;}
                 if (teamId) teamCache.current = null;
                 const result = await workspaceService.createProject(workspace.id,{title:creation.text.trim(),type:'strategy'},token);
@@ -415,7 +381,7 @@ function AssistantSession({ fullPage }: {fullPage:boolean}) {
                 setMessages(previous => previous.map(item => item.id === message.id ? {...item,projectId:id} : item));
                 actions = actions.slice(1);
                 if (!actions.length) {
-                    const summary = `Created “${created}” in ${teamId ? `the team “${workspace.name}”` : 'your private workspace'}. It is now selected.`;
+                    const summary = `Created “${created}” in ${teamId ? `the group “${workspace.name}”` : 'your private workspace'}. It is now selected.`;
                     setMessages(previous => [...previous,{id:crypto.randomUUID(),role:'assistant',text:`${summary} Ask me to add a flow map or tasks.`}]);
                     voice.current?.updateContext(summary);
                     return { status: 'applied', executed: true, summary };
@@ -428,11 +394,10 @@ function AssistantSession({ fullPage }: {fullPage:boolean}) {
                 const state = useStore.getState();
                 const planned = planWorkspaceActions(state, actions, Date.now(), () => crypto.randomUUID());
                 setMessages(previous => previous.map(item => item.id === message.id ? { ...item, applied: true } : item));
-                const team = await runTeamActions(actions, '');
                 useStore.setState({ folders: planned.folders });
                 const views = runViewActions(actions, '');
-                const done = describePlan(actions.filter(action => !VIEW_ACTIONS.includes(action.type) && !TEAM_ACTIONS.includes(action.type)));
-                const confirmation = [done.length ? `Done: ${done.join('; ')}.` : '', team.length ? `Team: ${team.join('; ')} (saved for the whole team).` : '', ...views].filter(Boolean).join(' ') || 'Opened.';
+                const done = describePlan(actions.filter(action => !VIEW_ACTIONS.includes(action.type)));
+                const confirmation = [done.length ? `Done: ${done.join('; ')}.` : '', ...views].filter(Boolean).join(' ') || 'Opened.';
                 setMessages(previous => [...previous, { id: crypto.randomUUID(), role: 'assistant', text: confirmation }]);
                 voice.current?.updateContext(confirmation);
                 return { status: 'applied', executed: true, summary: confirmation };
@@ -463,7 +428,7 @@ function AssistantSession({ fullPage }: {fullPage:boolean}) {
                 return { status: 'applied', executed: true, summary: 'Undid the approved changes.' };
             }
             const views = actions.filter(action => VIEW_ACTIONS.includes(action.type));
-            const localActions = actions.filter(action => action.type !== 'add_reminder' && !VIEW_ACTIONS.includes(action.type) && !TEAM_ACTIONS.includes(action.type));
+            const localActions = actions.filter(action => action.type !== 'add_reminder' && !VIEW_ACTIONS.includes(action.type));
             const planned = localActions.length ? planAssistantActions(project, calendar, localActions, Date.now(), () => crypto.randomUUID(), state) : { project, calendar, openProject: false, undo: { addedTaskIds: [], completedTaskIds: [], reminders: [] } as AssistantUndo, folders: state.folders, logs: state.dailyExecutionLogs };
             const reminders = actions.flatMap((action, index) => action.type === 'add_reminder' ? [{ id: `${message.id}_${index}`, title: action.text, projectId: id, date: action.date, time: action.time, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, repeat: action.repeat || 'once' }] : []);
             if (reminders.length) {
@@ -486,14 +451,14 @@ function AssistantSession({ fullPage }: {fullPage:boolean}) {
             // A new project with a flow map lands on the flow, so the result is visible right away.
             else if (created && actions.some(action => action.type === 'create_flow')) openScreen('flow', id);
             else if (planned.openProject || created) navigate(`/strategy/${encodeURIComponent(id)}`);
-            const done = describePlan(actions.filter(action => !VIEW_ACTIONS.includes(action.type) && !TEAM_ACTIONS.includes(action.type) && !(teamDone.length && action.type === 'set_stage')));
+            const done = describePlan(actions.filter(action => !VIEW_ACTIONS.includes(action.type) && !(teamDone.length && action.type === 'set_stage')));
             const changed = reminders.length || planned.project !== project || planned.undo.folders || planned.undo.logs || teamDone.length;
             const confirmation = switched && !changed ? `Now working on “${switched}”. I can read its writing, flow and tasks — ask me to build its flow or plan next steps.` : (created ? `Created “${created}” and applied ${done.length} step${done.length === 1 ? '' : 's'}. ` : '') + (reminders.length
                 ? 'Saved the approved reminders to your account. Enable this device in Reminders for background notifications. Approved task changes use the normal project save queue.'
                 : changed
                     ? `Done: ${done.join('; ')}. Saved on this device; cloud projects sync through the normal save queue.`
                     : 'Opened your project.');
-            const team = teamDone.length ? ` Team: ${teamDone.join('; ')} — saved for the whole team; undo here does not reverse team changes.` : '';
+            const team = teamDone.length ? ` ${teamDone.join('; ')}: saved for everyone in the group. Undo here does not reverse that.` : '';
             const fullConfirmation = [confirmation + team, ...viewNotes].join(' ').trim();
             setMessages(previous => [...previous, { id: crypto.randomUUID(), role: 'assistant', text: fullConfirmation }]);
             if (switched) voice.current?.updateContext(`${fullConfirmation}\n${await buildContext(id).catch(() => '')}`);
@@ -628,7 +593,7 @@ function AssistantSession({ fullPage }: {fullPage:boolean}) {
                 {tab !== 'reminders' && canUse && access && !access.configured && <p role="alert" className="assistant-error">Sasha is waiting for the backend connection to be configured.</p>}
 
                 {tab === 'settings' && <div className="sasha-settings-grid">
-                    <section className="sasha-setting-section"><h3>Changes</h3><p>{autoApply ? 'Sasha applies changes to your own projects right away; tap Undo to reverse them. Team changes and new projects still ask first.' : 'Sasha shows every change for you to review and apply.'}</p><label className="sasha-toggle-row"><input type="checkbox" checked={autoApply} onChange={event => setAutoApply(event.target.checked)} /> Apply changes automatically</label></section>
+                    <section className="sasha-setting-section"><h3>Changes</h3><p>{autoApply ? 'Sasha applies changes to your own projects right away; tap Undo to reverse them. Changes to shared projects and new projects still ask first.' : 'Sasha shows every change for you to review and apply.'}</p><label className="sasha-toggle-row"><input type="checkbox" checked={autoApply} onChange={event => setAutoApply(event.target.checked)} /> Apply changes automatically</label></section>
                     <section className="sasha-setting-section"><h3>Your assistant</h3><p>Make Sasha your own. Your name preference saves automatically.</p>
                         <label htmlFor="sasha-agent-name">Assistant name</label><input id="sasha-agent-name" value={name} maxLength={40} disabled={busy || voiceActive} onChange={event => setName(event.target.value)} />
                         <small>Use this name when speaking to your assistant.</small>
@@ -721,8 +686,6 @@ function AssistantSession({ fullPage }: {fullPage:boolean}) {
                                                                             ? `${canvases[message.projectId || '']?.todos?.find(task => task.id === action.taskId)?.text || 'Task no longer available'}${action.type === 'edit_task' ? ` → ${action.text}` : ''}`
                                                                             : action.type === 'update_goal'
                                                                                 ? `${canvases[message.projectId || '']?.goals?.find(goal => goal.id === action.taskId)?.label || 'Goal no longer available'} → ${action.text}`
-                                                                                : action.type === 'add_duty' || action.type === 'complete_duty' || action.type === 'assign_project'
-                                                                                    ? teamActionLabel(action, teamList, message.projectId || '')
                                                                                 : action.type === 'rename_folder'
                                                                                     ? `${useStore.getState().folders[action.taskId]?.name || 'Folder no longer available'} → ${action.text}`
                                                                                     : action.type === 'open_project' && action.text

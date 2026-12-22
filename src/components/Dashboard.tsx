@@ -15,7 +15,7 @@ import useModalStore from '../store/useModalStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useClerk, useUser } from '@clerk/clerk-react';
 import toast from 'react-hot-toast';
-import { Plus, Layout, Calendar, CheckSquare, ArrowRight, ListTodo, Clock, Bot, Star, Trash2, GitMerge, CheckCircle2, X, Zap, Folder, Folders, FolderPlus, Menu, LogOut, Copy, Network, Pencil, Sparkles, Target, PenTool, Layers, BarChart2, Activity, User, Lock, Users, Flame, LogIn, Hash, ChevronDown, Hourglass, Archive, FileDown, PlugZap, BookOpen, Compass, LayoutGrid, Kanban } from 'lucide-react';
+import { Plus, Layout, Calendar, CheckSquare, ArrowRight, ListTodo, Clock, Bot, Star, Trash2, GitMerge, CheckCircle2, X, Zap, Folder, Folders, FolderPlus, Menu, LogOut, Copy, Pencil, Sparkles, Target, PenTool, Layers, BarChart2, Activity, User, Lock, Users, Flame, ChevronDown, Hourglass, Archive, FileDown, PlugZap, BookOpen, Compass, LayoutGrid, Kanban } from 'lucide-react';
 import { useTour, tourSeen } from '../lib/productTour';
 const ExportPdfDialog = lazy(() => import('./ExportPdfDialog'));
 
@@ -25,7 +25,6 @@ import { isListedProject, isTeamProject, tagTeamProjects } from '../lib/projectV
 import { writingPreview, writingWordCount } from '../lib/writingBranches';
 import { API_BASE_URL, clearGuestMode } from '../constants';
 import { useAuth } from '@clerk/clerk-react';
-import CreateWorkspaceModal from './CreateWorkspaceModal';
 import { workspaceService, type Workspace } from '../services/workspaceService';
 
 export default function Dashboard() {
@@ -85,13 +84,8 @@ export default function Dashboard() {
     const [credentialsUsername, setCredentialsUsername] = useState('');
     const [credentialsPassword, setCredentialsPassword] = useState('');
     const [credentialsLoading, setCredentialsLoading] = useState(false);
-    const [showCreateWorkspaceModal, setShowCreateWorkspaceModal] = useState(false);
-    const [showJoinWorkspaceModal, setShowJoinWorkspaceModal] = useState(false);
-    const [joinWorkspaceId, setJoinWorkspaceId] = useState('');
-    const [joinWorkspaceLoading, setJoinWorkspaceLoading] = useState(false);
-    const [teamWorkspaces, setTeamWorkspaces] = useState<Workspace[]>([]);
+    const [sharedProjects, setSharedProjects] = useState<{ id: number; title: string; group: string }[]>([]);
     const [myUsername, setMyUsername] = useState<string | null>(null);
-    const [invitations, setInvitations] = useState<Array<{ id: number; workspace_id: number; workspace_name: string; inviter_username: string | null }>>([]);
     const todayKey = localDateKey();
     const [selectedLogDate, setSelectedLogDate] = useState<string>(() => localDateKey());
     useEffect(() => {
@@ -110,17 +104,16 @@ export default function Dashboard() {
         getToken().then((token) => {
             if (token) {
                 workspaceService.getWorkspaces(token).then(async (d) => {
-                    setTeamWorkspaces(d.workspaces || []);
-                    // Projects opened before team projects were tagged sit in the personal list; tag them now.
+                    // Projects opened before shared projects were tagged sit in the personal list; tag them now.
                     const teams = (d.workspaces || []).filter((ws: Workspace) => ws.type === 'team');
                     const details = await Promise.all(teams.map((ws: Workspace) => workspaceService.getWorkspace(ws.id, token).catch(() => null)));
                     const ids = details.flatMap(detail => (detail?.projects || []).map((project: { id: number }) => project.id));
+                    setSharedProjects(details.flatMap((detail, index) => (detail?.projects || []).map((project: { id: number; title: string }) => ({ id: project.id, title: project.title, group: teams[index].name }))));
                     const tagged = tagTeamProjects(useStore.getState().canvases, ids);
                     if (tagged) useStore.setState({ canvases: tagged });
                 }).catch(() => {});
                 workspaceService.getMe(token).then((d) => {
                     setMyUsername(d.user?.username || null);
-                    setInvitations(d.invitations || []);
                 }).catch(() => {});
             }
         });
@@ -165,30 +158,6 @@ export default function Dashboard() {
         }
     };
 
-    const handleJoinWorkspace = async (e: React.FormEvent) => {
-        e.preventDefault();
-        const id = parseInt(joinWorkspaceId.trim(), 10);
-        if (isNaN(id) || id <= 0) {
-            toast.error('Enter a valid workspace ID');
-            return;
-        }
-        setJoinWorkspaceLoading(true);
-        try {
-            const token = await getToken();
-            const { workspace } = await workspaceService.joinWorkspace(id, token);
-            const d = await workspaceService.getWorkspaces(token);
-            setTeamWorkspaces(d.workspaces || []);
-            setShowJoinWorkspaceModal(false);
-            setJoinWorkspaceId('');
-            toast.success(`Joined "${workspace?.name || 'workspace'}"`);
-            navigate(`/workspace/${id}`);
-        } catch (err) {
-            toast.error(err instanceof Error ? err.message : 'Could not join workspace');
-        } finally {
-            setJoinWorkspaceLoading(false);
-        }
-    };
-
     const handleTogglePin = (e: React.MouseEvent, id: string) => {
         e.stopPropagation();
         togglePinCanvas(id);
@@ -228,7 +197,7 @@ export default function Dashboard() {
         toast((t) => (
             <div className="flex flex-col gap-3">
                 <p className="text-sm font-bold">Delete this project?</p>
-                <p className="text-xs text-white/50">{/^proj_\d+$/.test(canvasId) ? 'It will be deleted for everyone in its workspace. This cannot be undone.' : 'This action cannot be undone.'}</p>
+                <p className="text-xs text-white/50">{/^proj_\d+$/.test(canvasId) ? 'It will be deleted for everyone in its group. This cannot be undone.' : 'This action cannot be undone.'}</p>
                 <div className="flex gap-2">
                     <button
                         onClick={() => { toast.dismiss(t.id); void removeProject(canvasId); }}
@@ -326,7 +295,7 @@ export default function Dashboard() {
     const filteredCanvases = Object.values(canvases)
         .filter(p => (p.folderId || null) === activeFolderId)
         .filter(isListedProject)
-        // Team projects belong to their team workspace; opening one must not add it to personal projects.
+        // Shared projects belong to their group; opening one must not add it to personal projects.
         .filter(p => !isTeamProject(p));
 
     // Use filteredCanvases for categorization
@@ -459,67 +428,6 @@ export default function Dashboard() {
     return (
         <div className="dashboard-shell theme-page flex h-[100dvh] min-h-0 font-sans overflow-hidden relative" style={{ background: 'var(--bg-page)' }}>
             {exportId && <Suspense fallback={null}><ExportPdfDialog key={exportId} canvasId={exportId} close={() => setExportId(null)} /></Suspense>}
-            {/* Join Workspace Modal */}
-            {showJoinWorkspaceModal && (
-                <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-                    <div className="w-full max-w-sm bg-[var(--bg-panel)] border border-white/10 rounded-3xl p-6 shadow-2xl">
-                        <div className="flex items-center justify-between mb-4">
-                            <h3 className="text-lg font-semibold text-white flex items-center gap-2">
-                                <Hash size={20} className="text-primary" />
-                                Join workspace
-                            </h3>
-                            <button onClick={() => { setShowJoinWorkspaceModal(false); setJoinWorkspaceId(''); }} className="p-1.5 rounded-lg text-white/40 hover:text-white hover:bg-white/10 transition-all">
-                                <X size={18} />
-                            </button>
-                        </div>
-                        <p className="text-xs text-white/50 mb-4">Enter the workspace ID shared by your team admin. You can find it in the workspace Overview.</p>
-                        <form onSubmit={handleJoinWorkspace} className="space-y-3">
-                            <input
-                                type="text"
-                                inputMode="numeric"
-                                pattern="[0-9]*"
-                                value={joinWorkspaceId}
-                                onChange={(e) => setJoinWorkspaceId(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                                placeholder="Workspace ID (e.g. 42)"
-                                className="w-full px-4 py-2.5 bg-white/[0.04] border border-white/10 rounded-xl text-white placeholder-white/30 font-mono text-lg focus:outline-none focus:border-primary/50"
-                                autoFocus
-                            />
-                            <div className="flex gap-2">
-                                <button
-                                    type="submit"
-                                    disabled={joinWorkspaceLoading || !joinWorkspaceId.trim()}
-                                    className="flex-1 py-2.5 bg-primary text-black font-bold rounded-xl hover:bg-white transition-all disabled:opacity-50"
-                                >
-                                    {joinWorkspaceLoading ? 'Joining...' : 'Join'}
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => { setShowJoinWorkspaceModal(false); setJoinWorkspaceId(''); }}
-                                    className="px-4 py-2.5 text-white/50 hover:text-white font-bold"
-                                >
-                                    Cancel
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            )}
-
-            {/* Create Workspace Modal */}
-            {showCreateWorkspaceModal && (
-                <CreateWorkspaceModal
-                    onClose={() => setShowCreateWorkspaceModal(false)}
-                    onCreate={async (data) => {
-                        const token = await getToken();
-                        const { id } = await workspaceService.createWorkspace(data, token);
-                        const d = await workspaceService.getWorkspaces(token);
-                        setTeamWorkspaces(d.workspaces || []);
-                        toast.success('Workspace created');
-                        navigate(`/workspace/${id}`);
-                    }}
-                />
-            )}
-
             {/* Set Username & Password Modal */}
             {showCredentialsModal && (
                 <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
@@ -609,7 +517,7 @@ export default function Dashboard() {
                                 onClick={() => setWorkspacesExpanded(v => !v)}
                                 className="w-full flex items-center justify-between px-3 mb-2.5 text-[10px] uppercase font-bold tracking-[0.16em] text-[var(--text-dim)] hover:text-[var(--text-muted)] transition-colors"
                             >
-                                <span>Workspaces</span>
+                                <span>Your projects</span>
                                 <ChevronDown size={14} className={`transition-transform duration-200 ${workspacesExpanded ? '' : '-rotate-90'}`} />
                             </button>
 
@@ -682,43 +590,22 @@ export default function Dashboard() {
                             </div>
                         </div>
 
-                        {/* Team Workspaces Section */}
-                        <div className="pt-5 pb-1">
-                            <div className="flex items-center justify-between px-3 mb-2.5">
-                                <h2 className="text-[10px] uppercase font-bold tracking-[0.16em] text-[var(--text-dim)]">Team Workspaces</h2>
-                                <div className="flex gap-1">
-                                    <button
-                                        onClick={() => setShowJoinWorkspaceModal(true)}
-                                        className="p-1 hover:bg-[var(--input-bg)] rounded-lg text-[var(--text-dim)] hover:text-[var(--text)] transition-all"
-                                        title="Join workspace by ID"
-                                    >
-                                        <LogIn size={15} />
-                                    </button>
-                                    <button
-                                        onClick={() => setShowCreateWorkspaceModal(true)}
-                                        className="p-1 hover:bg-[var(--input-bg)] rounded-lg text-[var(--text-dim)] hover:text-[var(--text)] transition-all"
-                                        title="Create workspace"
-                                    >
-                                        <Plus size={15} />
-                                    </button>
-                                </div>
-                            </div>
+                        {/* Projects shared in group chats */}
+                        {sharedProjects.length > 0 && <div className="pt-5 pb-1">
+                            <h2 className="px-3 mb-2.5 text-[10px] uppercase font-bold tracking-[0.16em] text-[var(--text-dim)]">Shared in groups</h2>
                             <div className="space-y-1">
-                                {teamWorkspaces.map((ws) => (
+                                {sharedProjects.map(project => (
                                     <button
-                                        key={ws.id}
-                                        onClick={() => { navigate(`/workspace/${ws.id}`); setIsSidebarOpen(false); }}
+                                        key={project.id}
+                                        onClick={() => { navigate(`/strategy/proj_${project.id}`); setIsSidebarOpen(false); }}
                                         className="w-full flex items-center gap-3 px-3.5 py-2 rounded-xl transition-all group text-[var(--text-muted)] hover:bg-[var(--input-bg)] hover:text-[var(--text)]"
                                     >
-                                        <Users size={17} className="text-[var(--text-dim)] group-hover:text-[var(--text)]" />
-                                        <span className="font-semibold text-sm truncate flex-1 text-left">{ws.name}</span>
+                                        <Users size={17} className="shrink-0 text-[var(--text-dim)] group-hover:text-[var(--text)]" />
+                                        <span className="min-w-0 flex-1 text-left"><span className="block truncate text-sm font-semibold">{project.title}</span><span className="block truncate text-xs text-[var(--text-dim)]">{project.group}</span></span>
                                     </button>
                                 ))}
-                                {teamWorkspaces.length === 0 && (
-                                    <p className="px-3 py-1.5 text-xs text-[var(--text-dim)] italic">No workspaces yet.</p>
-                                )}
                             </div>
-                        </div>
+                        </div>}
 
                         {/* Plans & Billing + Tools Section */}
                         <div className="pt-5 pb-2">
@@ -842,13 +729,6 @@ export default function Dashboard() {
                                 <span className="font-semibold text-sm text-left">Profile</span>
                             </button>
                             <button
-                                onClick={() => { navigate('/community'); setIsSidebarOpen(false); }}
-                                className="w-full flex items-center gap-3 px-3.5 py-2 rounded-xl transition-all group text-[var(--text-muted)] hover:bg-[var(--input-bg)] hover:text-[var(--text)]"
-                            >
-                                <Network size={17} className="text-[var(--text-dim)] group-hover:text-[var(--text)]" />
-                                <span className="font-semibold text-sm text-left">Community</span>
-                            </button>
-                            <button
                                 onClick={() => { navigate('/connect-ai'); setIsSidebarOpen(false); }}
                                 className="w-full flex items-center gap-3 px-3.5 py-2 rounded-xl transition-all group text-[var(--text-muted)] hover:bg-[var(--input-bg)] hover:text-[var(--text)]"
                             >
@@ -920,38 +800,6 @@ export default function Dashboard() {
             <main className="dashboard-main min-h-0 flex-1 overflow-y-auto custom-scrollbar relative" style={{ background: 'var(--bg-page)', backgroundImage: 'none' }}>
                 <LavenderDotBackground />
                 <div className="max-w-7xl mx-auto px-5 pt-5 pb-[max(6rem,env(safe-area-inset-bottom,0px)+4rem)] md:px-10 md:pt-8 md:pb-10">
-                    {/* Invitations banner */}
-                    {invitations.length > 0 && (
-                        <div className="mb-4 p-4 note-box rounded-xl flex flex-wrap items-center justify-between gap-3">
-                            <p className="text-sm font-bold text-[var(--text)]">
-                                You have {invitations.length} workspace invitation{invitations.length > 1 ? 's' : ''}
-                            </p>
-                            <div className="flex gap-2">
-                                {invitations.slice(0, 3).map((inv) => (
-                                    <div key={inv.id} className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[var(--input-bg)] border border-[var(--border)]">
-                                        <span className="text-xs text-[var(--text-muted)]">{inv.workspace_name}</span>
-                                        <button
-                                            onClick={async () => {
-                                                const token = await getToken();
-                                                if (token) {
-                                                    await workspaceService.acceptInvitation(inv.id, token);
-                                                    toast.success('Joined workspace');
-                                                    const d = await workspaceService.getMe(token);
-                                                    setInvitations(d.invitations || []);
-                                                    setTeamWorkspaces((await workspaceService.getWorkspaces(token)).workspaces || []);
-                                                    navigate(`/workspace/${inv.workspace_id}`);
-                                                }
-                                            }}
-                                            className="text-xs font-bold text-[var(--text)] underline decoration-[var(--border-strong)] underline-offset-2 hover:opacity-90"
-                                        >
-                                            Accept
-                                        </button>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-                    )}
-
                     {/* Header */}
                     <header className="dashboard-header mb-5 md:mb-6">
                         <div className="flex items-center gap-3">
@@ -966,7 +814,7 @@ export default function Dashboard() {
                                     {activeFolder ? activeFolder.name : 'Projects'}
                                 </h2>
                                 <p className="text-xs md:text-sm text-[var(--text-muted)] hidden sm:block mt-1 font-normal">
-                                    {activeFolder ? 'Workspace folder' : 'Your ideas, plans, and next steps'}
+                                    {activeFolder ? 'Folder' : 'Your ideas, plans, and next steps'}
                                 </p>
                             </div>
                             <div className="flex items-center gap-2">
@@ -1393,7 +1241,7 @@ export default function Dashboard() {
                                                 <Folder size={24} className="text-white/20" />
                                             </div>
                                             <div>
-                                                <h3 className="text-base font-semibold text-white/50 mb-1">This workspace is empty</h3>
+                                                <h3 className="text-base font-semibold text-white/50 mb-1">This folder is empty</h3>
                                                 <p className="text-xs text-white/20 max-w-xs">Create a new project or move one here from General.</p>
                                             </div>
                                             <div className="flex items-center gap-3">
@@ -1421,7 +1269,7 @@ export default function Dashboard() {
                                 <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center">
                                     <FolderPlus size={20} className="text-white" />
                                 </div>
-                                <h3 className="text-xl font-semibold">Create Workspace</h3>
+                                <h3 className="text-xl font-semibold">Create folder</h3>
                             </div>
                             <button onClick={() => setShowFolderModal(false)} className="p-2 hover:bg-white/5 rounded-full text-white/20 hover:text-white transition-colors">
                                 <X size={20} />
@@ -1430,7 +1278,7 @@ export default function Dashboard() {
 
                         <div className="space-y-6">
                             <div>
-                                <label className="block text-[10px] uppercase font-semibold tracking-widest text-white/40 mb-3">Workspace Name</label>
+                                <label className="block text-[10px] uppercase font-semibold tracking-widest text-white/40 mb-3">Folder name</label>
                                 <input
                                     autoFocus
                                     type="text"
@@ -1450,7 +1298,7 @@ export default function Dashboard() {
                                 className="w-full py-5 bg-primary text-black font-semibold uppercase text-xs tracking-[0.2em] rounded-2xl hover:bg-white transition-all shadow-xl disabled:opacity-20 flex items-center justify-center gap-3"
                             >
                                 <CheckCircle2 size={18} />
-                                Create Workspace
+                                Create folder
                             </button>
                         </div>
                     </div>

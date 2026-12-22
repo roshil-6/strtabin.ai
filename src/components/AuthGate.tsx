@@ -16,6 +16,8 @@ export default function AuthGate({ children, requireSignIn = false }: { children
             serverWarmup.start();
             return;
         }
+        // An invite link continues after signing in.
+        if (window.location.pathname.startsWith('/join/')) sessionStorage.setItem('stratabin-join', window.location.pathname);
         navigate('/auth', { replace: true });
     }, [isLoaded, isSignedIn, navigate, requireSignIn]);
 

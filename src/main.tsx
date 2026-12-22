@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom'
 import { ClerkProvider } from '@clerk/clerk-react'
 import { Toaster } from 'react-hot-toast'
 import './index.css'
+import './styles/theme.css'
 import App from './App'
 import { ThemeProvider } from './context/ThemeContext'
 
@@ -79,8 +80,8 @@ createRoot(document.getElementById('root')!).render(
         afterSignOutUrl="/"
         signInUrl="/auth"
         signUpUrl="/auth/sign-up"
-        signInFallbackRedirectUrl="/dashboard"
-        signUpFallbackRedirectUrl="/dashboard"
+        signInFallbackRedirectUrl="/chats"
+        signUpFallbackRedirectUrl="/chats"
         localization={{
           signIn: { start: { title: 'Sign in to Stratabin' } },
           signUp: { start: { title: 'Create your Stratabin account' } },
@@ -91,7 +92,7 @@ createRoot(document.getElementById('root')!).render(
           <BrowserRouter>
             <App />
             <Toaster
-            position="bottom-right"
+            position="top-center"
             toastOptions={{
               style: {
                 background: '#1a1a1a',

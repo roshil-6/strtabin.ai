@@ -202,6 +202,26 @@ CREATE INDEX IF NOT EXISTS idx_messages_chat ON messages(chat_id);
 CREATE INDEX IF NOT EXISTS idx_messages_chat_created ON messages(chat_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_messages_sender ON messages(sender_id);
 
+-- Projects connected to a chat. project_ref is the client project id (proj_12 on the server, a local id for personal projects).
+CREATE TABLE IF NOT EXISTS chat_projects (
+    chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    project_ref TEXT NOT NULL,
+    title TEXT NOT NULL,
+    added_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT DEFAULT (datetime('now')),
+    PRIMARY KEY (chat_id, project_ref)
+);
+CREATE INDEX IF NOT EXISTS idx_chat_projects_ref ON chat_projects(project_ref);
+
+-- The team workspace behind a group chat: its shared projects, roles and invitations. chat_id is null once the chat is deleted.
+CREATE TABLE IF NOT EXISTS chat_spaces (
+    workspace_id INTEGER PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+    chat_id INTEGER UNIQUE REFERENCES chats(id) ON DELETE SET NULL,
+    invite_code TEXT UNIQUE,
+    trial_started_at TEXT,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+
 -- Shared canvases: for chat sharing (canvas data stored server-side so recipients can view)
 CREATE TABLE IF NOT EXISTS shared_canvases (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

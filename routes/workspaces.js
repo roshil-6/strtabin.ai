@@ -5,19 +5,18 @@
 
 import crypto from 'crypto';
 import {
+    getSpaceChatId,
+    getChatWithParticipants,
     getOrCreateUser,
     getUserById,
     getUserByUsername,
     getUserByEmail,
-    updateWorkspace,
     getProfile,
     updateProfile,
     createWorkspace,
     getWorkspace,
     getWorkspacesForUser,
     hasWorkspaceAccess,
-    canManageMembers,
-    createInvitation,
     getInvitationsForUser,
     acceptInvitation,
     rejectInvitation,
@@ -35,31 +34,18 @@ import {
     getWorkspaceActivity,
     getProfileActivity,
     getProfileProjects,
-    getPublicFeed,
-    createNotification,
     getNotifications,
     markNotificationRead,
-    updateMemberRole,
-    getMemberDailyTasks,
-    createMemberDailyTask,
-    updateMemberDailyTask,
-    deleteMemberDailyTask,
-    getMemberDailyTaskById,
     doUsersShareWorkspace,
     createSharedCanvas,
     getSharedCanvas,
     appendProjectReport,
     saveProjectCanvas,
     getProjectCanvas,
-    joinWorkspaceById,
-    getWorkspaceRevision,
-    removeWorkspaceMember,
-    getPendingWorkspaceInvitations,
-    cancelWorkspaceInvitation,
 } from '../db/models.js';
 import { getClerkUserCached } from '../lib/clerkUserCache.js';
-import { qGet } from '../db/driver.js';
-import { teamPlan, isUserPro, TEAM_TRIAL, TEAM_TRIAL_ENDED } from '../lib/plans.js';
+import { qGet, qRun, nowSql } from '../db/driver.js';
+import { teamPlan, trialUsedElsewhere, TEAM_TRIAL, TEAM_TRIAL_ENDED } from '../lib/plans.js';
 import { verifyBearerSub } from '../lib/clerkAuth.js';
 import { requireClerkAuth as requireAuthMiddleware } from '../middleware/requireClerkAuth.js';
 
@@ -67,14 +53,6 @@ import { requireClerkAuth as requireAuthMiddleware } from '../middleware/require
 function sanitizeStr(val, maxLen = 200) {
     if (val == null) return null;
     return String(val).trim().slice(0, maxLen) || null;
-}
-
-function validateWorkspaceType(type) {
-    return type === 'individual' || type === 'team' ? type : null;
-}
-
-function validateVisibility(v) {
-    return v === 'private' || v === 'public' ? v : 'private';
 }
 
 function validateProjectStatus(s) {
@@ -97,75 +75,27 @@ export function registerWorkspaceRoutes(app, clerkClient) {
         return true;
     };
 
-    // POST /api/workspaces/join — join team workspace by ID (auth required)
-    app.post('/api/workspaces/join', requireAuthMiddleware, async (req, res) => {
-        try {
-            const workspaceId = parseInt(req.body?.workspaceId ?? req.body?.id ?? 0, 10);
-            if (isNaN(workspaceId) || workspaceId <= 0) return res.status(400).json({ error: 'Valid workspace ID required.' });
-
-            const ws = await getWorkspace(workspaceId);
-            if (!ws) return res.status(404).json({ error: 'Workspace not found.' });
-            if (ws.type !== 'team') return res.status(400).json({ error: 'Only team workspaces can be joined by ID.' });
-            if (await trialEnded(req, res, ws)) return;
-
-            const joined = await joinWorkspaceById(workspaceId, req.userId);
-            if (!joined) return res.status(400).json({ error: 'You are already a member of this workspace.' });
-
-            await logActivity({
-                userId: req.userId,
-                workspaceId,
-                action: 'joined_workspace',
-                entityType: 'workspace',
-                entityId: String(workspaceId),
-                metadata: { name: ws.name },
-            });
-
-            return res.json({ ok: true, workspace: await getWorkspace(workspaceId), message: `Joined "${ws.name}".` });
-        } catch (err) {
-            console.error('Join workspace error:', err);
-            return res.status(500).json({ error: 'Failed to join workspace.' });
-        }
-    });
-
-    // POST /api/workspaces — create workspace
+    // POST /api/workspaces — a private space for the user's own server projects. Groups get theirs from their chat.
     app.post('/api/workspaces', requireAuthMiddleware, async (req, res) => {
         try {
-            const { name, type, visibility } = req.body || {};
+            const { name, type } = req.body || {};
             const nameStr = sanitizeStr(name, 100);
-            const workspaceType = validateWorkspaceType(type) || 'individual';
-            const vis = validateVisibility(visibility);
-
-            if (!nameStr) {
-                return res.status(400).json({ error: 'Workspace name is required.' });
-            }
-            if (workspaceType === 'team' && !(await isUserPro(req.userId, { clerkUser: req.clerkUser, clerk: app.locals.clerk }))) {
-                const owned = await qGet("SELECT COUNT(*) AS count FROM workspaces WHERE owner_id = ? AND type = 'team'", [req.userId]);
-                if (Number(owned?.count || 0) >= TEAM_TRIAL.teams) return res.status(403).json({ error: 'The free plan includes one trial team. Upgrade to Pro to create more teams.', code: 'TEAM_PRO_REQUIRED' });
-            }
-
-            const id = await createWorkspace({
-                name: nameStr,
-                type: workspaceType,
-                ownerId: req.userId,
-                visibility: vis,
-            });
-
-            await logActivity({
-                userId: req.userId,
-                workspaceId: id,
-                action: 'created_workspace',
-                entityType: 'workspace',
-                entityId: String(id),
-                metadata: { name: nameStr, type: workspaceType },
-            });
-
-            const ws = await getWorkspace(id);
-            return res.status(201).json({ workspace: ws, id });
+            if (!nameStr) return res.status(400).json({ error: 'Workspace name is required.' });
+            if (type === 'team') return res.status(400).json({ error: 'Teams are now group chats. Start a group from Chats.' });
+            const id = await createWorkspace({ name: nameStr, type: 'individual', ownerId: req.userId, visibility: 'private' });
+            return res.status(201).json({ workspace: await getWorkspace(id), id });
         } catch (err) {
             console.error('Create workspace error:', err);
             return res.status(500).json({ error: 'Failed to create workspace.' });
         }
     });
+
+    /** Ask everyone in the group behind this workspace to refresh its chat. */
+    const tellChat = async (req, workspaceId) => {
+        const chatId = await getSpaceChatId(workspaceId), io = req.app?.locals?.io;
+        const chat = chatId && io ? await getChatWithParticipants(chatId, req.userId) : null;
+        for (const person of chat?.participants || []) io.to(`user:${person.id}`).emit('chat:updated', { chatId });
+    };
 
     // GET /api/workspaces — list user's workspaces
     app.get('/api/workspaces', requireAuthMiddleware, async (req, res) => {
@@ -196,7 +126,6 @@ export function registerWorkspaceRoutes(app, clerkClient) {
             const activities = await getWorkspaceActivity(id, 30);
             const myMember = members.find(m => m.id === req.userId);
             const currentUserRole = ws.owner_id === req.userId ? 'admin' : (myMember?.role || null);
-            const rev = await getWorkspaceRevision(id);
 
             return res.json({
                 workspace: ws,
@@ -205,7 +134,6 @@ export function registerWorkspaceRoutes(app, clerkClient) {
                 currentUserRole,
                 currentUserId: req.userId,
                 plan: await teamPlan(ws, { ...req, app }),
-                revision: rev?.revision ?? null,
                 activities: activities.map(a => ({
                     ...a,
                     metadata: a.metadata ? JSON.parse(a.metadata) : null,
@@ -217,282 +145,6 @@ export function registerWorkspaceRoutes(app, clerkClient) {
         }
     });
 
-    // GET /api/workspaces/:id/revision — lightweight poll (team sync without full payload)
-    app.get('/api/workspaces/:id/revision', requireAuthMiddleware, async (req, res) => {
-        try {
-            const id = parseInt(req.params.id, 10);
-            if (isNaN(id)) return res.status(400).json({ error: 'Invalid workspace ID.' });
-
-            const ws = await getWorkspace(id);
-            if (!ws) return res.status(404).json({ error: 'Workspace not found.' });
-            if (!(await hasWorkspaceAccess(req.userId, id))) {
-                return res.status(403).json({ error: 'Access denied.' });
-            }
-            const rev = await getWorkspaceRevision(id);
-            return res.json({ revision: rev?.revision ?? null });
-        } catch (err) {
-            console.error('Workspace revision error:', err);
-            return res.status(500).json({ error: 'Failed to load revision.' });
-        }
-    });
-
-    // PATCH /api/workspaces/:id — update workspace (admin only)
-    app.patch('/api/workspaces/:id', requireAuthMiddleware, async (req, res) => {
-        try {
-            const id = parseInt(req.params.id, 10);
-            if (isNaN(id)) return res.status(400).json({ error: 'Invalid workspace ID.' });
-
-            if (!(await canManageMembers(req.userId, id))) {
-                return res.status(403).json({ error: 'Only admins can update workspace.' });
-            }
-
-            const ws = await getWorkspace(id);
-            if (!ws) return res.status(404).json({ error: 'Workspace not found.' });
-
-            const { name, visibility } = req.body || {};
-            const updates = {};
-            if (name !== undefined) updates.name = sanitizeStr(name, 100);
-            if (visibility !== undefined) updates.visibility = validateVisibility(visibility);
-
-            await updateWorkspace(id, updates);
-            return res.json({ workspace: await getWorkspace(id) });
-        } catch (err) {
-            console.error('Update workspace error:', err);
-            return res.status(500).json({ error: 'Failed to update workspace.' });
-        }
-    });
-
-    // POST /api/workspaces/:id/invite — invite member (admin only)
-    app.post('/api/workspaces/:id/invite', requireAuthMiddleware, async (req, res) => {
-        try {
-            const id = parseInt(req.params.id, 10);
-            if (isNaN(id)) return res.status(400).json({ error: 'Invalid workspace ID.' });
-
-            if (!(await canManageMembers(req.userId, id))) {
-                return res.status(403).json({ error: 'Only admins can invite members.' });
-            }
-
-            const ws = await getWorkspace(id);
-            if (!ws) return res.status(404).json({ error: 'Workspace not found.' });
-            if (ws.type !== 'team') {
-                return res.status(400).json({ error: 'Only team workspaces support invitations.' });
-            }
-            if (await trialEnded(req, res, ws)) return;
-
-            const { email, username, userId } = req.body || {};
-            const inviteeEmail = sanitizeStr(email, 255);
-            let inviteeUserId = null;
-            if (userId != null) {
-                const uid = parseInt(userId, 10);
-                if (!isNaN(uid) && (await getUserById(uid))) inviteeUserId = uid;
-            }
-            if (!inviteeUserId && username) {
-                const u = await getUserByUsername(sanitizeStr(username, 50));
-                if (u) inviteeUserId = u.id;
-            }
-            if (!inviteeEmail && !inviteeUserId) {
-                return res.status(400).json({ error: 'Provide email, username, or userId to invite.' });
-            }
-
-            await createInvitation({
-                workspaceId: id,
-                inviterId: req.userId,
-                inviteeEmail: inviteeEmail || undefined,
-                inviteeUserId: inviteeUserId || undefined,
-            });
-
-            const invUser = inviteeUserId ? await getUserById(inviteeUserId) : null;
-            if (inviteeUserId) {
-                await createNotification({
-                    userId: inviteeUserId,
-                    type: 'invite',
-                    title: `Invited to ${ws.name}`,
-                    body: `You were invited to join the workspace "${ws.name}".`,
-                    link: `/workspace/${id}`,
-                });
-            }
-
-            await logActivity({
-                userId: req.userId,
-                workspaceId: id,
-                action: 'invited_member',
-                entityType: 'invitation',
-                metadata: { email: inviteeEmail, username: invUser?.username },
-            });
-
-            return res.status(201).json({ ok: true, message: 'Invitation sent.' });
-        } catch (err) {
-            console.error('Invite error:', err);
-            return res.status(500).json({ error: 'Failed to send invitation.' });
-        }
-    });
-
-    // PATCH /api/workspaces/:id/members/:userId/role — update member role (admin only)
-    app.patch('/api/workspaces/:id/members/:userId/role', requireAuthMiddleware, async (req, res) => {
-        try {
-            const workspaceId = parseInt(req.params.id, 10);
-            const targetUserId = parseInt(req.params.userId, 10);
-            if (isNaN(workspaceId) || isNaN(targetUserId)) return res.status(400).json({ error: 'Invalid ID.' });
-            if (!(await canManageMembers(req.userId, workspaceId))) return res.status(403).json({ error: 'Only admins can change roles.' });
-            const { role } = req.body || {};
-            const newRole = role === 'admin' || role === 'member' ? role : null;
-            if (!newRole) return res.status(400).json({ error: 'Role must be admin or member.' });
-            const ok = await updateMemberRole(workspaceId, targetUserId, newRole);
-            if (!ok) return res.status(400).json({ error: 'Could not update role.' });
-            await logActivity({ userId: req.userId, workspaceId, action: 'updated_member_role', entityType: 'member', entityId: String(targetUserId), metadata: { role: newRole } });
-            return res.json({ ok: true, members: await getWorkspaceMembers(workspaceId) });
-        } catch (err) {
-            console.error('Update role error:', err);
-            return res.status(500).json({ error: 'Failed to update role.' });
-        }
-    });
-
-    // DELETE /api/workspaces/:id/members/:userId — admins remove a member; anyone can remove themselves (leave)
-    app.delete('/api/workspaces/:id/members/:userId', requireAuthMiddleware, async (req, res) => {
-        try {
-            const workspaceId = parseInt(req.params.id, 10);
-            const targetUserId = parseInt(req.params.userId, 10);
-            if (isNaN(workspaceId) || isNaN(targetUserId)) return res.status(400).json({ error: 'Invalid ID.' });
-            const ws = await getWorkspace(workspaceId);
-            if (!ws) return res.status(404).json({ error: 'Workspace not found.' });
-            if (!(await hasWorkspaceAccess(req.userId, workspaceId))) return res.status(403).json({ error: 'Access denied.' });
-            const leaving = targetUserId === req.userId;
-            if (!leaving && !(await canManageMembers(req.userId, workspaceId))) return res.status(403).json({ error: 'Only admins can remove members.' });
-            if (ws.owner_id === targetUserId) return res.status(400).json({ error: leaving ? 'The team owner cannot leave the team.' : 'The team owner cannot be removed.' });
-            const removed = await removeWorkspaceMember(workspaceId, targetUserId);
-            if (!removed) return res.status(404).json({ error: 'Member not found.' });
-            await logActivity({ userId: req.userId, workspaceId, action: leaving ? 'left_workspace' : 'removed_member', entityType: 'member', entityId: String(targetUserId), metadata: {} });
-            return res.json({ ok: true, members: leaving ? [] : await getWorkspaceMembers(workspaceId) });
-        } catch (err) {
-            console.error('Remove member error:', err);
-            return res.status(500).json({ error: 'Failed to remove member.' });
-        }
-    });
-
-    // GET /api/workspaces/:id/invitations — pending invitations sent from this workspace (admin only)
-    app.get('/api/workspaces/:id/invitations', requireAuthMiddleware, async (req, res) => {
-        try {
-            const workspaceId = parseInt(req.params.id, 10);
-            if (isNaN(workspaceId)) return res.status(400).json({ error: 'Invalid workspace ID.' });
-            if (!(await canManageMembers(req.userId, workspaceId))) return res.status(403).json({ error: 'Only admins can see pending invitations.' });
-            return res.json({ invitations: await getPendingWorkspaceInvitations(workspaceId) });
-        } catch (err) {
-            console.error('Workspace invitations error:', err);
-            return res.status(500).json({ error: 'Failed to load invitations.' });
-        }
-    });
-
-    // DELETE /api/workspaces/:id/invitations/:invitationId — cancel a pending invitation (admin only)
-    app.delete('/api/workspaces/:id/invitations/:invitationId', requireAuthMiddleware, async (req, res) => {
-        try {
-            const workspaceId = parseInt(req.params.id, 10);
-            const invitationId = parseInt(req.params.invitationId, 10);
-            if (isNaN(workspaceId) || isNaN(invitationId)) return res.status(400).json({ error: 'Invalid ID.' });
-            if (!(await canManageMembers(req.userId, workspaceId))) return res.status(403).json({ error: 'Only admins can cancel invitations.' });
-            if (!(await cancelWorkspaceInvitation(workspaceId, invitationId))) return res.status(404).json({ error: 'Invitation not found.' });
-            return res.json({ ok: true });
-        } catch (err) {
-            console.error('Cancel invitation error:', err);
-            return res.status(500).json({ error: 'Failed to cancel invitation.' });
-        }
-    });
-
-    // GET /api/workspaces/:id/daily-tasks — list daily tasks (?userId= & ?date= optional)
-    app.get('/api/workspaces/:id/daily-tasks', requireAuthMiddleware, async (req, res) => {
-        try {
-            const workspaceId = parseInt(req.params.id, 10);
-            if (isNaN(workspaceId)) return res.status(400).json({ error: 'Invalid workspace ID.' });
-            if (!(await hasWorkspaceAccess(req.userId, workspaceId))) return res.status(403).json({ error: 'Access denied.' });
-            const userId = req.query.userId ? parseInt(req.query.userId, 10) : null;
-            const taskDate = sanitizeStr(req.query.date, 20) || null;
-            const dateKey = value => (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null);
-            const range = { from: dateKey(req.query.from), to: dateKey(req.query.to) };
-            const tasks = await getMemberDailyTasks(workspaceId, isNaN(userId) ? null : userId, taskDate, range.from || range.to ? range : null);
-            return res.json({ tasks });
-        } catch (err) {
-            console.error('Daily tasks error:', err);
-            return res.status(500).json({ error: 'Failed to load daily tasks.' });
-        }
-    });
-
-    // POST /api/workspaces/:id/daily-tasks — create daily task (admin only, or member for self)
-    app.post('/api/workspaces/:id/daily-tasks', requireAuthMiddleware, async (req, res) => {
-        try {
-            const workspaceId = parseInt(req.params.id, 10);
-            if (isNaN(workspaceId)) return res.status(400).json({ error: 'Invalid workspace ID.' });
-            if (!(await hasWorkspaceAccess(req.userId, workspaceId))) return res.status(403).json({ error: 'Access denied.' });
-            if (await trialEnded(req, res, workspaceId)) return;
-            const { userId: targetUserId, taskText, taskDate } = req.body || {};
-            const text = sanitizeStr(taskText, 2000);
-            if (!text) return res.status(400).json({ error: 'Task text required.' });
-            const date = sanitizeStr(taskDate, 20) || new Date().toISOString().slice(0, 10);
-            const userId = targetUserId ? parseInt(targetUserId, 10) : req.userId;
-            if (userId !== req.userId && !(await canManageMembers(req.userId, workspaceId))) return res.status(403).json({ error: 'Only admins can assign tasks to others.' });
-            const member = (await getWorkspaceMembers(workspaceId)).find(m => m.id === userId);
-            if (!member) return res.status(400).json({ error: 'User is not a workspace member.' });
-            const taskId = await createMemberDailyTask({ workspaceId, userId, taskText: text, taskDate: date, assignedBy: req.userId });
-            const task = await getMemberDailyTaskById(taskId);
-            if (userId !== req.userId) await logActivity({ userId: req.userId, workspaceId, action: 'assigned_duty', entityType: 'duty', entityId: String(taskId), metadata: { assignee: member.username || null } });
-            return res.status(201).json({ task, taskId });
-        } catch (err) {
-            console.error('Create daily task error:', err);
-            return res.status(500).json({ error: 'Failed to create task.' });
-        }
-    });
-
-    // PATCH /api/workspaces/:id/daily-tasks/:taskId — update task (assignee can update status)
-    app.patch('/api/workspaces/:id/daily-tasks/:taskId', requireAuthMiddleware, async (req, res) => {
-        try {
-            const workspaceId = parseInt(req.params.id, 10);
-            const taskId = parseInt(req.params.taskId, 10);
-            if (isNaN(workspaceId) || isNaN(taskId)) return res.status(400).json({ error: 'Invalid ID.' });
-            if (!(await hasWorkspaceAccess(req.userId, workspaceId))) return res.status(403).json({ error: 'Access denied.' });
-            const task = await getMemberDailyTaskById(taskId);
-            if (!task || task.workspace_id !== workspaceId) return res.status(404).json({ error: 'Task not found.' });
-            if (await trialEnded(req, res, workspaceId)) return;
-            const isAdmin = await canManageMembers(req.userId, workspaceId);
-            const isAssignee = task.user_id === req.userId;
-            if (!isAdmin && !isAssignee) return res.status(403).json({ error: 'Access denied.' });
-            const { taskText, status } = req.body || {};
-            const updates = {};
-            const ownDuty = isAssignee && task.assigned_by === req.userId;
-            if (taskText !== undefined && (isAdmin || ownDuty)) {
-                const text = sanitizeStr(taskText, 2000);
-                if (!text) return res.status(400).json({ error: 'Task text required.' });
-                updates.taskText = text;
-            }
-            if (status !== undefined && (isAdmin || isAssignee)) updates.status = status;
-            if (Object.keys(updates).length === 0) return res.json({ task });
-            await updateMemberDailyTask(taskId, req.userId, updates);
-            const updated = await getMemberDailyTaskById(taskId);
-            if (updates.status === 'done' && task.status !== 'done') await logActivity({ userId: req.userId, workspaceId, action: 'completed_duty', entityType: 'duty', entityId: String(taskId), metadata: { text: String(updated?.task_text || '').slice(0, 80) } });
-            return res.json({ task: updated });
-        } catch (err) {
-            console.error('Update daily task error:', err);
-            return res.status(500).json({ error: 'Failed to update task.' });
-        }
-    });
-
-    // DELETE /api/workspaces/:id/daily-tasks/:taskId — delete task (admin only)
-    app.delete('/api/workspaces/:id/daily-tasks/:taskId', requireAuthMiddleware, async (req, res) => {
-        try {
-            const workspaceId = parseInt(req.params.id, 10);
-            const taskId = parseInt(req.params.taskId, 10);
-            if (isNaN(workspaceId) || isNaN(taskId)) return res.status(400).json({ error: 'Invalid ID.' });
-            if (!(await hasWorkspaceAccess(req.userId, workspaceId))) return res.status(403).json({ error: 'Access denied.' });
-            const task = await getMemberDailyTaskById(taskId);
-            if (!task || task.workspace_id !== workspaceId) return res.status(404).json({ error: 'Task not found.' });
-            // Admins can delete any duty; members can delete duties they added for themselves.
-            const ownDuty = task.user_id === req.userId && task.assigned_by === req.userId;
-            if (!ownDuty && !(await canManageMembers(req.userId, workspaceId))) return res.status(403).json({ error: 'Only admins can delete duties assigned by someone else.' });
-            await deleteMemberDailyTask(taskId, req.userId);
-            return res.json({ ok: true });
-        } catch (err) {
-            console.error('Delete daily task error:', err);
-            return res.status(500).json({ error: 'Failed to delete task.' });
-        }
-    });
-
     // POST /api/invitations/:id/accept
     app.post('/api/invitations/:id/accept', requireAuthMiddleware, async (req, res) => {
         try {
@@ -500,14 +152,14 @@ export function registerWorkspaceRoutes(app, clerkClient) {
             if (isNaN(id)) return res.status(400).json({ error: 'Invalid invitation ID.' });
 
             const invite = await qGet('SELECT workspace_id FROM invitations WHERE id = ?', [id]);
-            if (invite?.workspace_id && await trialEnded(req, res, invite.workspace_id)) return;
             const ok = await acceptInvitation(req.userId, id);
             if (!ok) return res.status(400).json({ error: 'Could not accept invitation.' });
+            await tellChat(req, invite.workspace_id);
 
-            return res.json({ ok: true });
+            return res.json({ ok: true, chatId: await getSpaceChatId(invite.workspace_id) });
         } catch (err) {
             console.error('Accept invite error:', err);
-            return res.status(500).json({ error: 'Failed to accept invitation.' });
+            return res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to accept invitation.' });
         }
     });
 
@@ -552,7 +204,7 @@ export function registerWorkspaceRoutes(app, clerkClient) {
             const plan = await teamPlan(workspace, { ...req, app });
             if (plan.trial) {
                 const existing = await qGet('SELECT COUNT(*) AS count FROM projects WHERE workspace_id = ?', [workspaceId]);
-                if (Number(existing?.count || 0) >= TEAM_TRIAL.projects) return res.status(403).json({ error: 'The free team trial includes one shared project. Upgrade to Pro for unlimited team projects.', code: 'TEAM_PROJECT_LIMIT' });
+                if (Number(existing?.count || 0) >= TEAM_TRIAL.projects || (!plan.trialEndsAt && await trialUsedElsewhere(workspace))) return res.status(403).json({ error: 'The free plan includes one shared project. Upgrade to Pro for unlimited shared projects.', code: 'TEAM_PROJECT_LIMIT' });
             }
 
             const { title, type, description, status, canvasId, assignedTo } = req.body || {};
@@ -572,6 +224,8 @@ export function registerWorkspaceRoutes(app, clerkClient) {
                 canvasId: sanitizeStr(canvasId, 100),
                 assignedTo: assignId,
             });
+            if (plan.trial) await qRun(`UPDATE chat_spaces SET trial_started_at = ${nowSql()} WHERE workspace_id = ? AND trial_started_at IS NULL`, [workspaceId]);
+            await tellChat(req, workspaceId);
 
             await logActivity({
                 userId: req.userId,
@@ -626,6 +280,7 @@ export function registerWorkspaceRoutes(app, clerkClient) {
             if (canvasId !== undefined) updates.canvasId = sanitizeStr(canvasId, 100) || null;
 
             await updateProject(id, updates);
+            if (updates.title) await tellChat(req, project.workspace_id);
 
             const action = updates.assignedTo !== undefined ? 'assigned_project' : (status ? 'updated_project_status' : 'updated_project');
             await logActivity({
@@ -660,10 +315,11 @@ export function registerWorkspaceRoutes(app, clerkClient) {
             if (!project) return res.status(404).json({ error: 'Project not found.' });
 
             if (!(await hasWorkspaceAccess(req.userId, project.workspace_id, 'admin'))) {
-                return res.status(403).json({ error: 'Only a workspace admin can delete this project.' });
+                return res.status(403).json({ error: 'Only a group admin can delete this project.' });
             }
 
             await deleteProject(id);
+            await tellChat(req, project.workspace_id);
             // The project row is gone, so keep only its title in the activity entry.
             await logActivity({
                 userId: req.userId,
@@ -849,18 +505,6 @@ export function registerWorkspaceRoutes(app, clerkClient) {
         }
     });
 
-    // GET /api/feed — public feed (no auth required for public content)
-    app.get('/api/feed', async (req, res) => {
-        try {
-            const limit = Math.min(parseInt(req.query.limit, 10) || 50, 100);
-            const feed = await getPublicFeed(limit);
-            return res.json(feed);
-        } catch (err) {
-            console.error('Feed error:', err);
-            return res.status(500).json({ error: 'Failed to load feed.' });
-        }
-    });
-
     // GET /api/profile/:usernameOrEmail — public profile (looks up by username or email)
     app.get('/api/profile/:username', async (req, res) => {
         try {
@@ -874,8 +518,8 @@ export function registerWorkspaceRoutes(app, clerkClient) {
             const profile = await getProfile(user.id);
             const streak = await getExecutionStreak(user.id);
             const progress = await getProgressScore(user.id, null, 30);
-            const activities = await getProfileActivity(user.id, 20);
-            const projects = await getProfileProjects(user.id, 20);
+            const activities = await getProfileActivity(user.id, 20, true);
+            const projects = await getProfileProjects(user.id, 20, true);
 
             let canChat = false;
             const authHeader = req.headers.authorization;

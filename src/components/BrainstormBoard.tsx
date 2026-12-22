@@ -20,7 +20,19 @@ function BoardObject({ id, data, selected }: NodeProps) {
     const { tool, editingId, edit, update, addChild, finish } = useContext(BoardEditingContext);
     const editing = editingId === id && tool === 'select';
     const textInput = useRef<HTMLTextAreaElement>(null);
-    useLayoutEffect(() => { if (editing) textInput.current?.focus({ preventScroll: true }); }, [editing]);
+    useLayoutEffect(() => {
+        if (!editing) return;
+        // A new card stays hidden until it is measured, and hidden fields cannot take focus: keep asking briefly.
+        let frame = 0, tries = 0;
+        const focus = () => {
+            const field = textInput.current;
+            if (!field) return;
+            field.focus({ preventScroll: true });
+            if (document.activeElement !== field && tries++ < 60) frame = requestAnimationFrame(focus);
+        };
+        focus();
+        return () => cancelAnimationFrame(frame);
+    }, [editing]);
     const beginEditing = () => { if (tool !== 'select') return; if (!editing) checkpoint(); edit(id); };
     const kind = String(data.kind || 'sticky');
     return <div className={`board-object object-${kind} ${selected ? 'object-selected' : ''}`} style={{ background: String(data.color || COLORS[0]), '--object-color': String(data.color || COLORS[0]) } as CSSProperties} onDoubleClick={beginEditing}>
@@ -53,9 +65,17 @@ function Board({ canvasId }: { canvasId: string }) {
     const { screenToFlowPosition, fitView, getViewport } = useReactFlow();
     useEffect(() => {
         if (!pendingFocus.current || !nodesReady || !pendingFocus.current.every(id => nodes.some(node => node.id === id && node.measured?.width))) return;
-        void fitView({ nodes: pendingFocus.current.map(id => ({ id })), padding: .4, maxZoom: 1, duration: 200 });
+        const wanted = pendingFocus.current;
         pendingFocus.current = null;
-    }, [nodesReady, nodes, fitView]);
+        // Leave the view alone when the new idea is already in sight.
+        const board = root.current?.getBoundingClientRect();
+        const view = getViewport();
+        const inSight = !!board && nodes.filter(node => wanted.includes(node.id)).every(node => {
+            const left = node.position.x * view.zoom + view.x, top = node.position.y * view.zoom + view.y;
+            return left > 80 && top > 70 && left + (node.measured?.width || 200) * view.zoom < board.width - 10 && top + (node.measured?.height || 190) * view.zoom < board.height - 70;
+        });
+        if (!inSight) void fitView({ nodes: wanted.map(id => ({ id })), padding: .4, maxZoom: 1, duration: 200 });
+    }, [nodesReady, nodes, fitView, getViewport]);
     const navigate = useNavigate();
     const location = useLocation();
     const root = useRef<HTMLDivElement>(null);
@@ -64,7 +84,11 @@ function Board({ canvasId }: { canvasId: string }) {
         const current = useStore.getState().canvases[canvasId];
         return structuredClone({ nodes: current?.nodes || [], edges: current?.edges || [] });
     }, [canvasId]);
-    const checkpoint = useCallback(() => { setHistory(items => [...items.slice(-49), snapshot()]); setFuture([]); }, [snapshot]);
+    const checkpoint = useCallback(() => {
+        // Copy the board now: React may run the updater after the change has already been written.
+        const before = snapshot();
+        setHistory(items => [...items.slice(-49), before]); setFuture([]);
+    }, [snapshot]);
     const write = useCallback((next: Snapshot) => {
         useStore.setState(state => projectBoardPatch(state, canvasId, next));
     }, [canvasId]);
@@ -99,7 +123,10 @@ function Board({ canvasId }: { canvasId: string }) {
         const position = availableBoardPosition(current.nodes, requestedPosition);
         write({ ...current, nodes: [...current.nodes.map(node => ({ ...node, selected: false })), { id, type: 'brainstorm', position, style: { width: 200, height: 190 }, data: { kind, color, label: '' }, selected: true }] });
         setTool('select'); setEditingId(id);
-        pendingFocus.current = [id];
+        // If the board has to move, keep the closest existing idea in view too.
+        const distance = (node: Node) => Math.hypot(node.position.x - position.x, node.position.y - position.y);
+        const nearest = current.nodes.length ? current.nodes.reduce((best, node) => distance(node) < distance(best) ? node : best) : null;
+        pendingFocus.current = nearest ? [nearest.id, id] : [id];
     };
     const addChild = (parentId: string) => {
         const current = snapshot();
@@ -113,8 +140,8 @@ function Board({ canvasId }: { canvasId: string }) {
         setTool('select'); setEditingId(id);
         pendingFocus.current = [parentId, id];
     };
-    const undo = () => { if (!history.length) return; setFuture(items => [...items, snapshot()]); write(history[history.length - 1]); setHistory(items => items.slice(0, -1)); };
-    const redo = () => { if (!future.length) return; setHistory(items => [...items, snapshot()]); write(future[future.length - 1]); setFuture(items => items.slice(0, -1)); };
+    const undo = () => { if (!history.length) return; const now = snapshot(); setEditingId(null); setFuture(items => [...items, now]); write(history[history.length - 1]); setHistory(items => items.slice(0, -1)); };
+    const redo = () => { if (!future.length) return; const now = snapshot(); setEditingId(null); setHistory(items => [...items, now]); write(future[future.length - 1]); setFuture(items => items.slice(0, -1)); };
     const remove = () => {
         checkpoint(); const current = snapshot(); const ids = new Set(current.nodes.filter(node => node.selected).map(node => node.id));
         write({ nodes: current.nodes.filter(node => !ids.has(node.id)), edges: current.edges.filter(edge => !edge.selected && !ids.has(edge.source) && !ids.has(edge.target)) });
@@ -126,7 +153,8 @@ function Board({ canvasId }: { canvasId: string }) {
     const template = (name: string) => {
         checkpoint(); const current = snapshot(); const view = getViewport(); const origin = availableBoardPosition(current.nodes, { x: -view.x / view.zoom + 100, y: -view.y / view.zoom + 100 }, 750, 420);
         const labels = name === 'Brainstorm' ? ['The big question', 'What if...', 'What do we know?', 'What could we try?', 'Next experiment'] : name === 'Retrospective' ? ['What went well', 'What was difficult', 'What we learned', 'What to try next'] : ['Strengths', 'Weaknesses', 'Opportunities', 'Threats'];
-        const added: Node[] = labels.map((label, index) => ({ id: crypto.randomUUID(), type: 'brainstorm', position: { x: origin.x + (index % 3) * 260, y: origin.y + Math.floor(index / 3) * 230 }, data: { label, kind: 'sticky', color: COLORS[index % COLORS.length] }, style: { width: 210, height: 175 } }));
+        const columns = labels.length === 4 ? 2 : 3;
+        const added: Node[] = labels.map((label, index) => ({ id: crypto.randomUUID(), type: 'brainstorm', position: { x: origin.x + (index % columns) * 260, y: origin.y + Math.floor(index / columns) * 230 }, data: { label, kind: 'sticky', color: COLORS[index % COLORS.length] }, style: { width: 210, height: 175 } }));
         write({ nodes: [...current.nodes, ...added], edges: [...current.edges, ...(name === 'Brainstorm' ? added.slice(1).map(node => ({ id: crypto.randomUUID(), source: added[0].id, target: node.id, sourceHandle: 'right', targetHandle: 'left', type: 'smoothstep', markerEnd: { type: MarkerType.ArrowClosed } })) : [])] });
         setEditingId(null); setTool('select'); setTemplates(false); requestAnimationFrame(() => void fitView({ padding: 0.3, duration: 300 }));
     };
@@ -152,7 +180,7 @@ function Board({ canvasId }: { canvasId: string }) {
             <Controls showInteractive={false} />
             <MiniMap pannable zoomable nodeColor={node => String(node.data.color || COLORS[0])} />
         </ReactFlow>
-        <div className="board-topline"><div><span className="board-eyebrow">THINK WITHOUT LIMITS</span><h2>{project?.name || project?.title || 'Project'} board <span>{nodes.length} ideas</span></h2></div><button aria-pressed={panBoard} onClick={() => setPanBoard(value => !value)} title="Drag empty background to move the board; turn off to draw a selection">{panBoard ? 'Move board' : 'Select area'}</button><button onClick={() => setTemplates(!templates)}><LayoutTemplate size={16} /><span>Templates</span></button><button onClick={exportBoard} title="Export board JSON" aria-label="Export board"><Download size={17} /></button></div>
+        <div className="board-topline"><div><span className="board-eyebrow">THINK WITHOUT LIMITS</span><h2>{project?.name || project?.title || 'Project'} board <span>{nodes.length} {nodes.length === 1 ? 'idea' : 'ideas'}</span></h2></div><button aria-pressed={panBoard} onClick={() => setPanBoard(value => !value)} title="Drag empty background to move the board; turn off to draw a selection">{panBoard ? 'Move board' : 'Select area'}</button><button onClick={() => setTemplates(!templates)}><LayoutTemplate size={16} /><span>Templates</span></button><button onClick={exportBoard} title="Export board JSON" aria-label="Export board"><Download size={17} /></button></div>
         <div className="board-toolrail" aria-label="Board tools">{tools.map(({ id, icon: Icon, label }) => <button key={id} className={tool === id ? 'active' : ''} title={label} aria-label={label} aria-pressed={tool === id} onClick={() => { setEditingId(null); connectFrom.current = null; if (!['select', 'hand', 'connect'].includes(id)) { add(id); return; } setTool(id); setHelp(id === 'connect' ? 'Click a source idea, then a target. Or drag between the dots on any objects.' : ''); }}><Icon size={20} /></button>)}<span className="rail-divider" /><button title="Upload image" aria-label="Upload image" onClick={() => upload.current?.click()}><ImagePlus size={20} /></button><input ref={upload} type="file" accept="image/*" hidden onChange={event => {
             const file = event.target.files?.[0]; if (!file) return; if (file.size > 3 * 1024 * 1024) { setHelp('Choose an image under 3 MB.'); return; }
             if (!file.type.startsWith('image/')) { setHelp('Choose an image file.'); return; }

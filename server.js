@@ -24,6 +24,7 @@ import { registerChatRoutes } from './routes/chat.js';
 import { getOrCreateUser, getChatWithParticipants } from './db/models.js';
 import { registerChatSocket } from './lib/chatSocket.js';
 import { initDb, isDbReady } from './db/index.js';
+import { connectTeamsAndChats } from './db/models.js';
 import { summarizePgUrl } from './db/driver.js';
 import { invalidateClerkUserCache } from './lib/clerkUserCache.js';
 import { resolveBearerToClerkUser, verifyBearerSub } from './lib/clerkAuth.js';
@@ -729,6 +730,8 @@ io.emitToChat = (chatId, event, data) => {
 (async () => {
     try {
         await initDb();
+        const connected = await connectTeamsAndChats().catch(error => { console.error('Could not connect every team to its chat; retrying at the next start:', error); return {}; });
+        if (connected.teams || connected.groups) console.log(`💬 Connected ${connected.teams} teams and ${connected.groups} groups to chats`);
         console.log('Database ready.');
         startReminderWorker();
     } catch (err) {

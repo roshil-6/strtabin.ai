@@ -6,14 +6,12 @@ export const ASSISTANT_ACTION_TYPES = [
     'edit_task', 'reopen_task', 'delete_task', 'write', 'add_page', 'add_note', 'add_timeline',
     'rename_project', 'set_stage', 'set_flag', 'add_goal', 'update_goal', 'log_progress',
     'move_to_folder', 'create_folder', 'rename_folder',
-    'arrange_flow', 'set_layout', 'add_duty', 'complete_duty', 'assign_project',
+    'arrange_flow', 'set_layout',
 ] as const;
 export type AssistantActionType = typeof ASSISTANT_ACTION_TYPES[number];
-export const WORKSPACE_ACTIONS: readonly AssistantActionType[] = ['create_folder', 'rename_folder', 'open_screen', 'set_layout', 'add_duty', 'complete_duty'];
+export const WORKSPACE_ACTIONS: readonly AssistantActionType[] = ['create_folder', 'rename_folder', 'open_screen', 'set_layout'];
 /** Applied right away, like navigation: they only change how the app looks. */
 export const VIEW_ACTIONS: readonly AssistantActionType[] = ['open_screen', 'set_layout'];
-/** Saved on the server in a team workspace; the server checks the user's team role. */
-export const TEAM_ACTIONS: readonly AssistantActionType[] = ['add_duty', 'complete_duty', 'assign_project'];
 export const FLOW_ORIENTATIONS = ['horizontal', 'vertical'] as const;
 export const LONG_TEXT_ACTIONS: readonly AssistantActionType[] = ['write', 'add_page', 'add_note', 'add_timeline'];
 export const ASSISTANT_TEXT_LIMIT = 6000;
@@ -154,8 +152,8 @@ export function planAssistantActions(project: CanvasData, calendar: Record<strin
     let openProject = false;
     for (const action of actions) {
         if (!(ASSISTANT_ACTION_TYPES as readonly string[]).includes(action.type) || action.type === 'create_project') throw new Error('Unsupported action.');
-        // Views and team actions are applied by the caller, not stored in the project.
-        if (VIEW_ACTIONS.includes(action.type) || TEAM_ACTIONS.includes(action.type)) continue;
+        // Views are applied by the caller, not stored in the project.
+        if (VIEW_ACTIONS.includes(action.type)) continue;
         if (typeof action.text !== 'string' || action.text.length > (LONG_TEXT_ACTIONS.includes(action.type) ? ASSISTANT_TEXT_LIMIT : action.type === 'create_flow' ? 2500 : 1000)) throw new Error('This change is too long. Ask for a shorter one.');
         if (['add_task', 'add_reminder'].includes(action.type) && (typeof action.text !== 'string' || !action.text.trim() || action.text.length > 1000)) throw new Error('Invalid task title.');
         if (action.type === 'open_project') openProject = true;

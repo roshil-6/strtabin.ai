@@ -23,7 +23,7 @@ export default function LandingPage() {
 
     useEffect(() => {
         if (authLoaded && isSignedIn) {
-            navigate('/dashboard', { replace: true });
+            navigate('/chats', { replace: true });
         }
     }, [authLoaded, isSignedIn, navigate]);
 
@@ -82,7 +82,7 @@ export default function LandingPage() {
                         </button>
                         {isSignedIn ? (
                             <button
-                                onClick={() => navigate('/dashboard')}
+                                onClick={() => navigate('/chats')}
                                 className="flex items-center gap-2 px-4 py-2.5 bg-primary text-black font-bold rounded-xl hover:bg-white transition-all text-sm"
                             >
                                 Go to Dashboard
@@ -94,7 +94,7 @@ export default function LandingPage() {
                                     type="button"
                                     onClick={() => {
                                         enableGuestMode();
-                                        navigate('/dashboard');
+                                        navigate('/chats');
                                     }}
                                     className="hidden lg:inline-flex text-sm font-bold text-white/45 hover:text-white px-3 py-2 rounded-xl hover:bg-white/5 transition-all"
                                 >
@@ -122,7 +122,7 @@ export default function LandingPage() {
                         </div>
                     </div>
 
-                    <p className="text-sm md:text-base text-white/45 font-medium mb-5 md:mb-6">A project workspace for students, freelancers and small teams</p>
+                    <p className="text-sm md:text-base text-white/45 font-medium mb-5 md:mb-6">A project workspace for students, freelancers and small groups</p>
 
                     <h1 className="text-3xl sm:text-5xl md:text-7xl font-bold tracking-tight leading-[1.1] mb-6 md:mb-8 animate-in fade-in slide-in-from-bottom-4 duration-1000 break-words">
                         Unscatter your ideas. <br />
@@ -143,7 +143,7 @@ export default function LandingPage() {
                         </div>
                     ) : isSignedIn ? (
                         <button
-                            onClick={() => navigate('/dashboard')}
+                            onClick={() => navigate('/chats')}
                             className="group relative flex items-center gap-3 px-7 md:px-8 py-3.5 md:py-4 bg-primary text-black font-black rounded-2xl hover:bg-white transition-all shadow-[0_4px_30px_rgba(255,119,86,0.3)] active:scale-95 mx-auto text-sm md:text-base"
                         >
                             Go to Dashboard
@@ -155,7 +155,7 @@ export default function LandingPage() {
                                 type="button"
                                 onClick={() => {
                                     enableGuestMode();
-                                    navigate('/dashboard');
+                                    navigate('/chats');
                                 }}
                                 className="w-full sm:w-auto px-6 py-3.5 rounded-2xl border border-white/15 text-white/80 font-bold text-sm hover:bg-white/5 transition-all"
                             >
@@ -173,7 +173,7 @@ export default function LandingPage() {
                     </div>
                     
                     <p className="mt-8 text-white/35 text-xs md:text-sm font-medium px-4">
-                        Free to start. Works on your phone and your laptop. <span className="inline-flex items-center gap-1.5"><Users size={13} className="text-primary" />Team workspaces included.</span>
+                        Free to start. Works on your phone and your laptop. <span className="inline-flex items-center gap-1.5"><Users size={13} className="text-primary" />Group chats included.</span>
                     </p>
                 </div>
             </section>

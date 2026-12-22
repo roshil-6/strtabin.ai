@@ -57,7 +57,7 @@ export default function ConnectAIPage() {
             <section className="pro-surface-card p-5 md:p-6" aria-labelledby="connector-access">
                 <h2 id="connector-access" className="flex items-center gap-2 text-lg font-semibold text-[var(--text)] mb-3"><ShieldCheck size={18} className="text-primary" />What the connector can do</h2>
                 <ul className="list-disc pl-5 space-y-1.5 text-sm text-[var(--text-secondary)] leading-relaxed">
-                    <li>List and search the names of your personal and team projects.</li>
+                    <li>List and search the names of your personal and shared projects.</li>
                     <li>Save a new report to a project you choose (up to 40,000 characters, 30 reports per project).</li>
                     <li>It cannot read your writing, tasks or boards, and cannot edit or delete anything.</li>
                 </ul>

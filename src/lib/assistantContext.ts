@@ -73,29 +73,26 @@ export function flowForAssistant(project: Pick<CanvasData, 'nodes' | 'edges'>, l
 
 export type DirectoryProject = { id: string; name: string; project?: CanvasData; team?: string };
 
-/** A team workspace as Sasha sees it: members, team board and today's duties, with their IDs. */
+/** A group chat's people and shared projects as Sasha sees them, with their IDs. */
 export type TeamSnapshot = {
     id: number; name: string; role: string | null; me: number | null;
     plan?: { pro?: boolean; trial?: boolean; expired?: boolean; projectLimit?: number } | null;
     members: { id: number; username: string | null; role: string }[];
-    projects: { id: number; title: string; status: string; assigned_to?: number | null; assigned_to_username?: string | null }[];
-    duties: { id: number; user_id: number; assignee_username?: string | null; task_text: string; status: string; task_date?: string }[];
+    projects: { id: number; title: string; status: string }[];
 };
 const STATUS_LABEL: Record<string, string> = { idea: 'Idea', planning: 'Planning', executing: 'In progress', completed: 'Done' };
 
 export function teamsForAssistant(teams: TeamSnapshot[], limit = 3500): string {
     if (!teams.length) return '';
     const blocks = teams.map(team => {
-        const who = (id?: number | null, name?: string | null) => name || team.members.find(member => member.id === id)?.username || (id ? `member ${id}` : 'nobody');
-        const plan = team.plan?.expired ? 'trial ended (read-only)' : team.plan?.trial ? `free trial${team.plan.projectLimit ? `, up to ${team.plan.projectLimit} project` : ''}` : team.plan?.pro ? 'Pro' : '';
+        const plan = team.plan?.expired ? 'trial ended (read-only)' : team.plan?.trial ? `free trial${team.plan.projectLimit ? `, up to ${team.plan.projectLimit} shared project` : ''}` : team.plan?.pro ? 'Pro' : '';
         return [
-            `### Team: ${oneLine(team.name, 80)} (team ID: ${team.id}) — your role: ${team.role || 'member'}${plan ? `; ${plan}` : ''}`,
+            `### Group: ${oneLine(team.name, 80)} (group ID: ${team.id}) — your role: ${team.role || 'member'}${plan ? `; ${plan}` : ''}`,
             `Members: ${team.members.map(member => `${oneLine(member.username || 'member', 40)}${member.id === team.me ? ' (you)' : ''} (member ID: ${member.id}, ${member.role})`).join('; ') || '(none)'}`,
-            `Team board: ${team.projects.map(project => `${oneLine(project.title, 80)} (project ID: proj_${project.id}) — ${STATUS_LABEL[project.status] || project.status}${project.assigned_to || project.assigned_to_username ? `, assigned to ${who(project.assigned_to, project.assigned_to_username)}` : ''}`).join('; ') || '(no projects)'}`,
-            `Today's duties: ${team.duties.map(duty => `[${duty.status === 'done' ? 'x' : ' '}] ${oneLine(duty.task_text, 120)} — ${who(duty.user_id, duty.assignee_username)} (duty ID: ${duty.id})`).join('; ') || '(none)'}`,
+            `Shared projects: ${team.projects.map(project => `${oneLine(project.title, 80)} (project ID: proj_${project.id}) — ${STATUS_LABEL[project.status] || project.status}`).join('; ') || '(none)'}`,
         ].join('\n');
     });
-    return clip(`## Team workspaces (members are real people; act for them only when the user asks)\n${blocks.join('\n\n')}`, limit);
+    return clip(`## Group chats (members are real people; act for them only when the user asks)\n${blocks.join('\n\n')}`, limit);
 }
 const DIRECTORY_LIMIT = 9000;
 
@@ -105,7 +102,7 @@ export function projectDirectory(projects: DirectoryProject[], selectedId = '', 
     let used = 0;
     for (const { id, name, project, team } of projects) {
         if (id === selectedId) continue;
-        let line = `- ${oneLine(name, 120) || 'Untitled project'} (project ID: ${id})${team ? ` [team: ${oneLine(team, 60)}]` : ''}`;
+        let line = `- ${oneLine(name, 120) || 'Untitled project'} (project ID: ${id})${team ? ` [group: ${oneLine(team, 60)}]` : ''}`;
         if (project) {
             const todos = project.todos || [];
             const open = todos.filter(todo => !todo.completed).length;
@@ -133,7 +130,7 @@ export function buildAssistantContext(project: CanvasData, workspace: Workspace,
     const stage = PROJECT_STAGES.find(item => item.id === projectStage(project))?.label;
     const folder = project.folderId ? workspace.folders?.[project.folderId]?.name : '';
     const flags = [project.isPinned && 'pinned', project.isStuck && 'marked blocked', project.isCurrent && 'current focus'].filter(Boolean).join(', ');
-    const sections: string[] = [`# Selected project: ${name}`, `Project ID: ${project.id}${team ? `\nTeam project in “${oneLine(team.name, 80)}” (team ID: ${team.id}); your role: ${team.role || 'member'}. Changes are visible to the whole team.` : ''}\nStage: ${team && teamStatus ? `${STATUS_LABEL[teamStatus] || teamStatus} (team board)` : `${stage}${project.stage ? '' : ' (guessed from content)'}`}\nFolder: ${folder ? oneLine(folder, 80) : '(none)'}${flags ? `\nFlags: ${flags}` : ''}`];
+    const sections: string[] = [`# Selected project: ${name}`, `Project ID: ${project.id}${team ? `\nShared in the group “${oneLine(team.name, 80)}” (group ID: ${team.id}); your role: ${team.role || 'member'}. Changes are visible to everyone in the group.` : ''}\nStage: ${team && teamStatus ? `${STATUS_LABEL[teamStatus] || teamStatus}` : `${stage}${project.stage ? '' : ' (guessed from content)'}`}\nFolder: ${folder ? oneLine(folder, 80) : '(none)'}${flags ? `\nFlags: ${flags}` : ''}`];
 
     // Writing: main page, then pages, then quick notes.
     const pages = (project.writingPages || []).filter(page => !page.quickNote);

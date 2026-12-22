@@ -77,10 +77,11 @@ export default function ProjectSync() {
         };
     }, [userId]);
 
-    if (status.userId !== userId || (!status.pending && !status.storageError)) return null;
+    // Saving happens after every edit; only a problem should cover part of the page.
+    if (status.userId !== userId || (!status.error && !status.storageError)) return null;
     return (
-        <div role={status.error || status.storageError ? 'alert' : 'status'} className="fixed bottom-20 md:bottom-4 left-4 md:left-24 right-4 md:right-auto z-[90] flex items-center gap-3 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] text-[var(--text)] px-4 py-3 shadow-lg text-xs max-w-lg">
-            <span>{status.storageError ? 'Browser storage is full. Keep this page open until changes sync.' : status.error ? `Cloud save failed: ${status.error}` : 'Saving changes to workspace…'}</span>
+        <div role={status.error || status.storageError ? 'alert' : 'status'} className="fixed bottom-24 left-4 right-4 md:left-auto z-[90] flex items-center gap-3 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] text-[var(--text)] px-4 py-3 shadow-lg text-xs max-w-lg">
+            <span>{status.storageError ? 'Browser storage is full. Keep this page open until changes sync.' : `Cloud save failed: ${status.error}`}</span>
             {status.error && <button className="shrink-0 font-semibold text-primary" onClick={() => { void queueRef.current?.retryAll(); }}>Retry</button>}
         </div>
     );

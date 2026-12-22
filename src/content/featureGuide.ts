@@ -29,7 +29,7 @@ export const guideLoop = [
     { title: 'Structure', body: 'Organise it into pages, parts and sections, and connect ideas on the flow board.' },
     { title: 'Plan', body: 'Turn the plan into tasks, timeline phases, calendar dates and a weekly timetable.' },
     { title: 'Execute', body: 'Work through tasks, log what you did each day, and get reminders before events.' },
-    { title: 'Review', body: 'Generate AI reports, monitor progress, share with your team and export a PDF.' },
+    { title: 'Review', body: 'Generate AI reports, monitor progress, share with others and export a PDF.' },
 ];
 
 export const guideGroups: GuideGroup[] = [
@@ -217,29 +217,22 @@ export const guideGroups: GuideGroup[] = [
     },
     {
         id: 'team',
-        title: 'Teams and community',
-        intro: 'Plan and execute with other people in shared workspaces, with chat beside the work.',
+        title: 'Chats and shared projects',
+        intro: 'Plan and work with other people in group chats, with the project open beside the conversation.',
         tools: [
             {
-                id: 'workspaces', title: 'Team workspaces and assignments',
-                what: 'A shared space where a team creates projects, assigns daily tasks and sees who is working on what.',
-                how: ['Create a team workspace and invite teammates by username or workspace ID.', 'Create shared projects that everyone in the workspace can open.', 'Assign tasks to a member with a date, and check Tasks today and Team activity.', 'Admins manage members and settings; members work on shared projects.'],
-                example: 'A 4-person startup keeps the launch project in one workspace: the founder assigns “finish landing copy” to the writer for Thursday, and everyone sees it on the board.',
-                where: 'Dashboard → Team workspace',
+                id: 'workspaces', title: 'Group chats with shared projects',
+                what: 'One place where a group talks and works on the same projects.',
+                how: ['Tap + in Chats and choose New group.', 'Invite people by email, or copy the invite link from the group’s info.', 'Add a project to the chat. Everyone in the group can open and edit its writing, flow, tasks and timeline.', 'Group admins add and remove people.'],
+                example: 'A 4-person startup keeps its launch project in one group: they discuss the landing page in the chat and edit the same plan beside it.',
+                where: 'Chats → New group',
             },
             {
-                id: 'chat', title: 'Personal and group chat with project capsules',
-                what: 'Message teammates one-to-one or in groups, and attach a project snapshot so the conversation has full context.',
-                how: ['Start a conversation, or a group for a team workspace.', 'Attach a project capsule with handover notes, or share a report.'],
-                example: 'Hand a project over to a colleague before your leave: attach the capsule with notes on what is done and what is next.',
-                where: 'Community → Messages',
-            },
-            {
-                id: 'community', title: 'Community feed and profiles',
-                what: 'Share what you are building, find people and keep a public profile.',
-                how: ['Choose Share from a project to post it to the community.', 'Browse the feed, connect with people and message them.'],
-                example: 'Share your hackathon project plan and find a designer to join you.',
-                where: 'Dashboard menu → Community',
+                id: 'chat', title: 'Messages, voice notes and files',
+                what: 'Message one person, a group, or keep private notes for yourself, with text, voice, photos and documents.',
+                how: ['Open a chat, or start a private section for your own notes.', 'Send text, a voice message, a photo or a file.', 'Attach a project capsule so the conversation has full context.'],
+                example: 'Hand a project over before your leave: attach the capsule with notes on what is done and what is next.',
+                where: 'Chats',
             },
         ],
     },
@@ -265,7 +258,7 @@ export const guideGroups: GuideGroup[] = [
             {
                 id: 'plans', title: 'Free and Pro',
                 what: 'Stratabin is free to start. Pro adds Sasha chat and voice and Stratabin AI reports and extraction, within daily allowances.',
-                how: ['Start free with all the planning, writing and team tools.', 'Upgrade from Plans & billing when you want the built-in AI.'],
+                how: ['Start free with all the planning, writing and chat tools.', 'Upgrade from Plans & billing when you want the built-in AI.'],
                 example: 'Plan for free, and upgrade the month you want Sasha to set up projects and write reports for you.',
                 where: 'Dashboard menu → Plans & billing',
             },
@@ -280,8 +273,8 @@ export const guidePlaybooks = [
         steps: ['Ask Claude (or ChatGPT) for a plan and screenshot the answer.', 'In your project’s Writing, choose From screenshot to get it as editable text.', 'Highlight the key decisions, split the plan into tasks, and add the deadlines to the project calendar.', 'Generate a Stratabin AI report a week later to see what is behind.'],
     },
     {
-        title: 'Launch a product with a team',
-        steps: ['Create a team workspace and a shared “Launch” project.', 'Map the launch on the flow board and write the plan in Writing.', 'Add timeline phases, assign tasks to teammates with dates, and put launch events on the project calendar.', 'Everyone logs daily check-ins, and you export a PDF status report for stakeholders.'],
+        title: 'Launch a product together',
+        steps: ['Start a group chat and add a shared “Launch” project.', 'Map the launch on the flow board and write the plan in Writing.', 'Add timeline phases, add the tasks, and put launch events on the project calendar.', 'Everyone logs daily check-ins, and you export a PDF status report for stakeholders.'],
     },
     {
         title: 'Plan a semester as a student',

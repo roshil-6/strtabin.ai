@@ -58,20 +58,6 @@ export type WorkspaceMember = {
   joined_at: string;
 };
 
-export type MemberDailyTask = {
-  id: number;
-  workspace_id: number;
-  user_id: number;
-  task_text: string;
-  task_date: string;
-  status: 'pending' | 'done';
-  assigned_by: number | null;
-  assignee_username: string | null;
-  assigned_by_username: string | null;
-  created_at: string;
-  updated_at: string;
-};
-
 export type ActivityLog = {
   id: number;
   user_id: number;
@@ -92,12 +78,6 @@ export type Invitation = {
   created_at: string;
 };
 
-export type FeedItem = {
-  workspaces: Array<Workspace & { owner_username: string | null }>;
-  activities: Array<ActivityLog & { workspace_name: string; project_title: string | null }>;
-  projects: Array<Project & { workspace_name: string; owner_username: string | null; owner_id?: number; assigned_to_username?: string | null }>;
-};
-
 export const workspaceService = {
   async createWorkspace(
     data: { name: string; type: WorkspaceType; visibility?: Visibility },
@@ -110,14 +90,6 @@ export const workspaceService = {
     return fetchWithAuth('/api/workspaces', {}, token);
   },
 
-  async joinWorkspace(workspaceId: number, token: string | null) {
-    return fetchWithAuth(
-      '/api/workspaces/join',
-      { method: 'POST', body: JSON.stringify({ workspaceId }) },
-      token
-    );
-  },
-
   async getWorkspace(id: number, token: string | null) {
     return fetchWithAuth(`/api/workspaces/${id}`, {}, token) as Promise<{
       workspace: Workspace;
@@ -127,108 +99,11 @@ export const workspaceService = {
       currentUserRole: string | null;
       currentUserId: number | null;
       plan?: { pro: boolean; trial: boolean; trialEndsAt?: string; expired?: boolean; projectLimit?: number };
-      revision?: string | null;
     }>;
-  },
-
-  /** Lightweight poll for team workspace sync (compare to full `getWorkspace` revision). */
-  async getWorkspaceRevision(id: number, token: string | null) {
-    return fetchWithAuth(`/api/workspaces/${id}/revision`, {}, token) as Promise<{ revision: string | null }>;
-  },
-
-  async inviteMember(
-    workspaceId: number,
-    data: { email?: string; username?: string; userId?: number },
-    token: string | null
-  ) {
-    return fetchWithAuth(
-      `/api/workspaces/${workspaceId}/invite`,
-      { method: 'POST', body: JSON.stringify(data) },
-      token
-    );
-  },
-
-  async updateMemberRole(
-    workspaceId: number,
-    userId: number,
-    role: 'admin' | 'member',
-    token: string | null
-  ) {
-    return fetchWithAuth(
-      `/api/workspaces/${workspaceId}/members/${userId}/role`,
-      { method: 'PATCH', body: JSON.stringify({ role }) },
-      token
-    );
-  },
-
-  async getDailyTasks(
-    workspaceId: number,
-    token: string | null,
-    opts?: { userId?: number; date?: string; from?: string; to?: string }
-  ) {
-    const params = new URLSearchParams();
-    if (opts?.userId) params.set('userId', String(opts.userId));
-    if (opts?.date) params.set('date', opts.date);
-    if (opts?.from) params.set('from', opts.from);
-    if (opts?.to) params.set('to', opts.to);
-    const q = params.toString() ? `?${params}` : '';
-    return fetchWithAuth(`/api/workspaces/${workspaceId}/daily-tasks${q}`, {}, token);
-  },
-
-  async createDailyTask(
-    workspaceId: number,
-    data: { userId?: number; taskText: string; taskDate?: string },
-    token: string | null
-  ) {
-    return fetchWithAuth(
-      `/api/workspaces/${workspaceId}/daily-tasks`,
-      { method: 'POST', body: JSON.stringify(data) },
-      token
-    );
-  },
-
-  async updateDailyTask(
-    workspaceId: number,
-    taskId: number,
-    data: { taskText?: string; status?: 'pending' | 'done' },
-    token: string | null
-  ) {
-    return fetchWithAuth(
-      `/api/workspaces/${workspaceId}/daily-tasks/${taskId}`,
-      { method: 'PATCH', body: JSON.stringify(data) },
-      token
-    );
-  },
-
-  async deleteDailyTask(workspaceId: number, taskId: number, token: string | null) {
-    return fetchWithAuth(
-      `/api/workspaces/${workspaceId}/daily-tasks/${taskId}`,
-      { method: 'DELETE' },
-      token
-    );
-  },
-
-  async updateWorkspace(workspaceId: number, data: { name?: string; visibility?: Visibility }, token: string | null) {
-    return fetchWithAuth(`/api/workspaces/${workspaceId}`, { method: 'PATCH', body: JSON.stringify(data) }, token) as Promise<{ workspace: Workspace }>;
-  },
-
-  /** Admins remove a member; passing your own id leaves the team. */
-  async removeMember(workspaceId: number, userId: number, token: string | null) {
-    return fetchWithAuth(`/api/workspaces/${workspaceId}/members/${userId}`, { method: 'DELETE' }, token) as Promise<{ ok: boolean; members: WorkspaceMember[] }>;
-  },
-
-  async getWorkspaceInvitations(workspaceId: number, token: string | null) {
-    return fetchWithAuth(`/api/workspaces/${workspaceId}/invitations`, {}, token) as Promise<{
-      invitations: { id: number; invitee_email: string | null; invitee_username: string | null; created_at: string }[];
-    }>;
-  },
-
-  async cancelWorkspaceInvitation(workspaceId: number, invitationId: number, token: string | null) {
-    return fetchWithAuth(`/api/workspaces/${workspaceId}/invitations/${invitationId}`, { method: 'DELETE' }, token);
   },
 
   async acceptInvitation(id: number, token: string | null) {
-    return fetchWithAuth(`/api/invitations/${id}/accept`, { method: 'POST' }, token);
+    return fetchWithAuth(`/api/invitations/${id}/accept`, { method: 'POST' }, token) as Promise<{ ok: true; chatId: number | null }>;
   },
 
   async rejectInvitation(id: number, token: string | null) {
@@ -236,7 +111,7 @@ export const workspaceService = {
   },
 
   async getInvitations(token: string | null) {
-    return fetchWithAuth('/api/invitations', {}, token);
+    return fetchWithAuth('/api/invitations', {}, token) as Promise<{ invitations: Invitation[] }>;
   },
 
   async createProject(
@@ -314,10 +189,6 @@ export const workspaceService = {
 
   async createReport(projectId: number, data: { title: string; content: string; provider?: string }, token: string | null) {
     return fetchWithAuth(`/api/projects/${projectId}/reports`, { method: 'POST', body: JSON.stringify(data) }, token);
-  },
-
-  async getFeed() {
-    return fetchWithAuth('/api/feed', {}, null);
   },
 
   async getProfile(username: string, token?: string | null) {

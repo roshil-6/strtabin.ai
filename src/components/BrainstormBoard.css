@@ -49,3 +49,13 @@
 .board-text-preview{flex:1;min-height:40px;width:100%;padding:10px 14px;color:#25212b;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;font-size:16px;line-height:1.5;cursor:grab;user-select:none;touch-action:none}.board-text-preview:active,.board-node-heading:active{cursor:grabbing}.board-text-preview:focus-visible{outline:2px solid #6941af;outline-offset:-3px}.board-node-heading{min-height:36px;touch-action:none;user-select:none}.object-diamond .board-text-preview{position:relative;padding:8px 35px;text-align:center}.object-circle .board-text-preview{padding:8px 25px;text-align:center}.board-object .board-add-child{position:relative;z-index:2;min-height:34px;cursor:pointer}
 
 .brainstorm-board.tool-select.background-pan .react-flow__pane{cursor:grab}.brainstorm-board.tool-select.background-pan .react-flow__pane.dragging{cursor:grabbing}
+
+/* The board can be narrow beside the chat or in split view, so it adapts to its own size. */
+.brainstorm-board{container:board / size}
+.board-toolrail{max-height:calc(100% - 250px);scrollbar-width:none}
+.board-toolrail button{flex-shrink:0}
+.board-ai{right:154px}
+@container board (max-width:820px){.board-history span,.brainstorm-board .react-flow__minimap{display:none}.board-topline h2{font-size:15px}.board-eyebrow{display:none}}
+@container board (max-width:560px){.board-selection{top:142px!important}.board-topline{left:16px;right:12px}.board-topline h2 span{display:none}.board-topline button{padding:9px}.board-topline button>span{display:none}.board-ai>span{display:none}.board-ai{padding:12px}}
+@container board (max-height:700px) and (min-width:561px){.board-topline{top:14px}.board-toolrail{top:76px;max-height:calc(100% - 206px)}.board-toolrail button{height:34px}.board-palette{top:80px}.board-selection{top:80px}}
+@media(max-width:767px){.board-ai{right:12px}.board-ai>span{display:inline!important}.board-history{left:74px}.board-topline button{white-space:nowrap}.board-selection{top:144px}}

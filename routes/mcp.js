@@ -119,7 +119,7 @@ export function buildServer(user = userFromToken) {
         instructions: 'Stratabin is the user’s docs and project workspace. When the user wants to save a final report, summary or plan from this chat to Stratabin: call list_projects (or find_project if they named one), ask the user which project to use unless it is unambiguous, then call save_report with the full report in Markdown. Confirm with the link that save_report returns.',
     });
     const describe = projects => projects.length
-        ? projects.map(p => `- ${p.name} (id: ${p.id}; ${p.type === 'team' ? `team workspace “${p.workspace}”` : 'personal'})`).join('\n')
+        ? projects.map(p => `- ${p.name} (id: ${p.id}; ${p.type === 'team' ? `shared in the group “${p.workspace}”` : 'personal'})`).join('\n')
         : 'No projects yet. The user can create one at ' + APP_URL + '/dashboard.';
 
     server.registerTool('list_projects', {

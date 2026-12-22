@@ -1,0 +1,224 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { useAuth } from '@clerk/clerk-react';
+import toast from 'react-hot-toast';
+import { ArrowDown, ArrowLeft, FolderPlus, Info, Loader2, PanelLeftClose, Plus } from 'lucide-react';
+import useStore from '../../store/useStore';
+import useModalStore from '../../store/useModalStore';
+import { chatService, type Message } from '../../services/chatService';
+import { chatTitle, isPrivateChat, personName, quoteOf, useChats } from '../../store/useChats';
+import { PROJECT_TOOLS, chatTime, dayLabel, messageMeta, toolPath, type ChatCommand, type ProjectTool } from '../../lib/chatFormat';
+import { isTeamProject, listedProjects } from '../../lib/projectVisibility';
+import { isRemoteProject } from '../../hooks/useProjectLoader';
+import { projectIdFromPath } from '../../lib/productTour';
+import ChatCapsuleDialog from '../ChatCapsuleDialog';
+import ChatAvatar from './ChatAvatar';
+import ChatComposer from './ChatComposer';
+import ChatInfo from './ChatInfo';
+import { ChatMessage, PendingBubble } from './ChatMessage';
+import ProjectPicker from './ProjectPicker';
+import { addTask, addWriting, projectTitle } from './projectActions';
+
+const GROUP_GAP = 5 * 60_000;
+const NO_MESSAGES: Message[] = [];
+
+function activeTool(pathname: string, search: string): ProjectTool | null {
+    if (/^\/(strategy|canvas)\//.test(pathname)) return search.includes('view=flow') ? 'flow' : 'writing';
+    const section = pathname.split('/')[1];
+    return section === 'todo' ? 'tasks' : PROJECT_TOOLS.find(tool => tool.id === section)?.id || null;
+}
+
+/** One conversation. `docked` is the narrow version shown beside an open project. */
+export default function ChatThread({ chatId, docked = false }: { chatId: number; docked?: boolean }) {
+    const navigate = useNavigate();
+    const location = useLocation();
+    const { userId } = useAuth();
+    const chat = useChats(state => state.chats.find(item => item.id === chatId));
+    const status = useChats(state => state.status);
+    const me = useChats(state => state.me);
+    const thread = useChats(state => state.threads[chatId]);
+    const pending = useChats(state => state.pending[chatId]);
+    const typing = useChats(state => state.typing[chatId]);
+    const chosen = useChats(state => state.selectedProject[chatId]);
+    const connected = useChats(state => state.me !== null);
+    const canvases = useStore(state => state.canvases);
+    const [reply, setReply] = useState<Message | null>(null);
+    const [panel, setPanel] = useState<'info' | 'project' | 'capsule' | null>(null);
+    const [newProject, setNewProject] = useState('');
+    const [away, setAway] = useState(false);
+    const [dragging, setDragging] = useState(false);
+    const scroller = useRef<HTMLDivElement>(null);
+    const follow = useRef(true);
+    const older = useRef<number | null>(null);
+    const messages = thread?.items || NO_MESSAGES;
+    const newest = messages[messages.length - 1]?.id;
+    const oldest = messages[0]?.id;
+
+    useEffect(() => {
+        if (!connected) return;
+        const store = useChats.getState();
+        store.setActive(chatId);
+        void store.openThread(chatId);
+        return () => { if (useChats.getState().activeId === chatId) useChats.getState().setActive(null); };
+    }, [chatId, connected]);
+    useEffect(() => {
+        if (!connected || !thread?.loaded) return;
+        const read = () => { if (document.visibilityState === 'visible') useChats.getState().markRead(chatId); };
+        read();
+        document.addEventListener('visibilitychange', read);
+        return () => document.removeEventListener('visibilitychange', read);
+    }, [chatId, connected, thread?.loaded]);
+
+    useLayoutEffect(() => {
+        const box = scroller.current;
+        if (!box) return;
+        if (older.current !== null) { box.scrollTop += box.scrollHeight - older.current; older.current = null; }
+        else if (follow.current) box.scrollTop = box.scrollHeight;
+    }, [newest, oldest, pending?.length, typing, thread?.loaded, chat?.id]);
+    // Photos load after the message appears; keep the newest message in view as they grow.
+    useEffect(() => {
+        const box = scroller.current, content = box?.firstElementChild;
+        if (!box || !content) return;
+        const observer = new ResizeObserver(() => { if (follow.current) box.scrollTop = box.scrollHeight; });
+        observer.observe(content); observer.observe(box);
+        return () => observer.disconnect();
+    }, [chat?.id]);
+
+    const toLatest = useCallback(() => {
+        follow.current = true; setAway(false);
+        scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' });
+    }, []);
+    const onScroll = () => {
+        const box = scroller.current;
+        if (!box) return;
+        const near = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+        follow.current = near; setAway(!near);
+        const current = useChats.getState().threads[chatId];
+        if (box.scrollTop < 200 && current?.hasOlder && !current.loadingOlder) { older.current = box.scrollHeight; void useChats.getState().loadOlder(chatId); }
+    };
+
+    /** Personal projects, plus shared projects connected to this chat. */
+    const capsuleChoices = useMemo(() => [
+        ...listedProjects(canvases).filter(project => !isTeamProject(project) && !isRemoteProject(project.id)).map(project => ({ id: project.id, title: project.name || project.title || 'Untitled project', isCanvas: true })),
+        ...(chat?.projects || []).filter(project => /^proj_\d+$/.test(project.ref)).map(project => ({ id: Number(project.ref.slice(5)), title: project.title })),
+    ], [canvases, chat?.projects]);
+    const projects = useMemo(() => chat?.projects || [], [chat?.projects]);
+    const routeProject = projectIdFromPath(location.pathname);
+    const current = projects.find(project => docked && project.ref === routeProject) || projects.find(project => project.ref === chosen) || projects[0];
+    const nameOf = (project: { ref: string; title: string }) => canvases[project.ref] ? projectTitle(project.ref, project.title) : project.title;
+
+    const openTool = useCallback((tool: ProjectTool, ref: string) => {
+        useChats.getState().selectProject(chatId, ref);
+        useChats.getState().setDock({ chatId, projectRef: ref });
+        navigate(toolPath(tool, ref));
+    }, [chatId, navigate]);
+    const ref = current?.ref;
+    const addTo = useCallback(async (kind: 'task' | 'writing', text: string) => {
+        if (!ref) throw new Error('Connect a project to this chat first.');
+        await (kind === 'task' ? addTask : addWriting)(ref, text, userId);
+        toast.success(`Added to ${kind === 'task' ? 'tasks' : 'writing'} in ${projectTitle(ref)}`);
+    }, [ref, userId]);
+    const addMessageTo = useCallback((kind: 'task' | 'writing') => (message: Message) => {
+        void addTo(kind, message.content).catch(cause => toast.error(cause instanceof Error ? cause.message : 'Could not add this.'));
+    }, [addTo]);
+    const onTask = useMemo(() => addMessageTo('task'), [addMessageTo]);
+    const onWriting = useMemo(() => addMessageTo('writing'), [addMessageTo]);
+    const onDelete = useCallback(async (message: Message) => {
+        if (!await useModalStore.getState().confirm('Delete this message for everyone?')) return;
+        useChats.getState().deleteMessage(chatId, message.id).catch(cause => toast.error(cause instanceof Error ? cause.message : 'Could not delete this message.'));
+    }, [chatId]);
+    const onJump = useCallback((id: number) => {
+        const target = document.getElementById(`chat-message-${id}`);
+        if (!target) { toast('Scroll up to load that message.'); return; }
+        target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        target.classList.add('chat-flash');
+        setTimeout(() => target.classList.remove('chat-flash'), 1400);
+    }, []);
+
+    if (!chat) return <section className="chat-thread chat-thread-state" aria-label="Conversation">
+        {status === 'ready' ? <><p>This chat is no longer available.</p><button type="button" className="chat-primary" onClick={() => navigate('/chats')}>Back to chats</button></>
+            : status === 'error' ? <><p role="alert">{useChats.getState().error}</p><button type="button" className="chat-primary" onClick={() => void useChats.getState().reload()}>Try again</button></>
+                : <Loader2 size={24} className="animate-spin" role="status" aria-label="Loading chat" />}
+    </section>;
+
+    const alone = isPrivateChat(chat), group = chat.type === 'group' && !alone;
+    const title = chatTitle(chat);
+    const people = new Map((chat.participants || []).map(person => [person.id, person]));
+    const otherReads = (chat.participants || []).filter(person => person.id !== me).map(person => chatTime(person.last_read_at));
+    const readUntil = otherReads.length ? Math.min(...otherReads) : 0;
+    const subtitle = typing ? `${group ? `${personName(people.get(typing.userId))} is ` : ''}typing…` : alone ? 'Only you' : group ? (chat.participants || []).map(person => person.id === me ? 'You' : personName(person)).join(', ') : 'Tap for contact info';
+
+    const command = async (item: ChatCommand): Promise<boolean> => {
+        if (item.type === 'project') {
+            if (!alone) { setNewProject(item.text); setPanel('project'); return true; }
+            const id = useStore.getState().createCanvas(item.text, null);
+            const { chat: updated } = await chatService.linkProject(chatId, id, item.text, await useChats.getState().token());
+            useChats.getState().upsertChat(updated); useChats.getState().selectProject(chatId, id);
+            toast.success(`Created ${item.text}`);
+            return true;
+        }
+        if (!ref) { setPanel('project'); return false; }
+        if (item.type === 'open') { openTool(item.tool, ref); return true; }
+        await addTo(item.type === 'task' ? 'task' : 'writing', item.text);
+        useChats.getState().send(chatId, { type: 'text', content: item.type === 'task' ? `Task added: ${item.text}` : item.text });
+        toLatest();
+        return true;
+    };
+    const drop = (event: DragEvent) => {
+        event.preventDefault(); setDragging(false);
+        for (const file of event.dataTransfer.files) {
+            if (file.size > 10 * 1024 * 1024) { toast.error(`${file.name} is larger than 10 MB.`); continue; }
+            useChats.getState().send(chatId, { type: /\.(jpe?g|png|gif|webp)$/i.test(file.name) ? 'image' : 'file', content: '', file, options: { fileName: file.name } });
+        }
+        toLatest();
+    };
+    const tool = docked ? activeTool(location.pathname, location.search) : null;
+
+    return <section className="chat-thread" data-docked={docked || undefined} aria-label={`Chat: ${title}`}
+        onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); setDragging(true); } }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false); }} onDrop={drop}>
+        <header className="chat-head">
+            <button type="button" className="chat-icon chat-back" aria-label="Back to chats" onClick={() => navigate('/chats')}><ArrowLeft size={21} /></button>
+            <button type="button" className="chat-head-main" onClick={() => setPanel('info')}><ChatAvatar name={title} kind={!group && !alone ? 'person' : group ? 'group' : projects.length ? 'project' : 'section'} size={40} /><span><strong>{title}</strong><small data-typing={!!typing || undefined}>{subtitle}</small></span></button>
+            {docked ? <button type="button" className="chat-icon" title="Hide chat" aria-label="Hide chat" onClick={() => useChats.getState().setDockOpen(false)}><PanelLeftClose size={19} /></button>
+                : <button type="button" className="chat-icon" title="Chat info" aria-label="Chat info" onClick={() => setPanel('info')}><Info size={20} /></button>}
+        </header>
+        {/* Beside a project, that page already shows the tools. */}
+        {!(docked && projects.length < 2) && <div className="chat-project-bar">
+            {current ? <>
+                {projects.length > 1 ? <select aria-label="Project" value={current.ref} onChange={event => docked ? openTool(tool || 'writing', event.target.value) : useChats.getState().selectProject(chatId, event.target.value)}>{projects.map(project => <option key={project.ref} value={project.ref}>{nameOf(project)}</option>)}</select>
+                    : nameOf(current) !== title && <strong title={nameOf(current)}>{nameOf(current)}</strong>}
+                {!docked && <nav aria-label={`Open ${nameOf(current)}`}>{PROJECT_TOOLS.map(item => <button key={item.id} type="button" onClick={() => openTool(item.id, current.ref)}>{item.label}</button>)}</nav>}
+                <button type="button" className="chat-icon" title="Add a project" aria-label="Add a project" onClick={() => setPanel('project')}><Plus size={18} /></button>
+            </> : <button type="button" className="chat-text-button" onClick={() => setPanel('project')}><FolderPlus size={16} />Add a project to use writing, flow, tasks and more</button>}
+        </div>}
+        <div ref={scroller} className="chat-messages" onScroll={onScroll} role="log" aria-label="Messages" aria-live="polite" tabIndex={0}>
+            <div className="chat-messages-inner">
+                {thread?.loadingOlder && <p className="chat-loading"><Loader2 size={18} className="animate-spin" /></p>}
+                {!thread?.loaded && !messages.length && <p className="chat-loading" role="status"><Loader2 size={20} className="animate-spin" /></p>}
+                {thread?.error && <p className="chat-day" role="alert"><span>{thread.error} <button type="button" onClick={() => void useChats.getState().openThread(chatId)}>Try again</button></span></p>}
+                {thread?.loaded && !thread.error && !messages.length && !pending?.length && <div className="chat-welcome"><strong>{alone ? 'Your private space' : `Say hello to ${title}`}</strong><p>{alone ? 'Write ideas, record voice notes, and keep photos and files here. ' : 'Send messages, voice notes, photos and files. '}Type / to add tasks or open your project’s tools.</p></div>}
+                {messages.map((message, index) => {
+                    const previous = messages[index - 1], time = chatTime(message.created_at), before = previous ? chatTime(previous.created_at) : 0;
+                    const newDay = !previous || dayLabel(before) !== dayLabel(time);
+                    const mine = message.sender_id === me;
+                    const replied = messageMeta(message.metadata).replyToId || message.reply_to_id;
+                    const original = replied ? messages.find(item => item.id === replied) : undefined;
+                    return <div key={message.id}>
+                        {newDay && <p className="chat-day"><span>{dayLabel(time)}</span></p>}
+                        <ChatMessage message={message} mine={mine} first={newDay || previous.sender_id !== message.sender_id || time - before > GROUP_GAP} sender={group && !mine ? message.sender_username || personName(people.get(message.sender_id)) : undefined}
+                            read={!alone && readUntil >= time} quoted={replied ? original ? quoteOf(original, me) : { sender: 'Reply', text: 'Earlier message' } : null} hasProject={!!ref}
+                            onReply={setReply} onTask={onTask} onWriting={onWriting} onDelete={onDelete} onJump={onJump} />
+                    </div>;
+                })}
+                {pending?.map(item => <PendingBubble key={item.tempId} item={item} chatId={chatId} />)}
+                {typing && <div className="chat-line" data-first><div className="chat-bubble chat-typing" aria-label="Typing"><i /><i /><i /></div></div>}
+            </div>
+        </div>
+        {away && <button type="button" className="chat-latest" aria-label="Go to the newest message" onClick={toLatest}><ArrowDown size={20} /></button>}
+        <ChatComposer key={chatId} chatId={chatId} compact={docked} reply={reply} clearReply={() => setReply(null)} onCommand={command} onProject={() => setPanel('project')} onCapsule={() => setPanel('capsule')} onSent={toLatest} />
+        {dragging && <div className="chat-drop"><p>Drop files to send them</p></div>}
+        {panel === 'capsule' && <ChatCapsuleDialog chat={chat} choices={capsuleChoices} close={() => setPanel(null)} sent={() => { setPanel(null); void useChats.getState().openThread(chatId).then(toLatest); }} />}
+        {panel === 'info' && <ChatInfo chat={chat} close={() => setPanel(null)} addProject={() => setPanel('project')} />}
+        {panel === 'project' && <ProjectPicker chat={chat} initialName={newProject} close={() => { setPanel(null); setNewProject(''); }} />}
+    </section>;
+}

@@ -3,43 +3,45 @@ import PageMetadata from './components/PageMetadata';
 import { topicPaths } from './content/publicContent';
 import AccountWorkspace from './components/AccountWorkspace';
 import { BUILT_IN_AI_ENABLED } from './lib/featureFlags';
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
+import { lazyPage } from './lib/lazyPage';
+import PageBoundary from './components/PageBoundary';
 import ProjectPage from './components/ProjectPage';
 import ProjectSync from './components/ProjectSync';
 import McpInboxSync from './components/McpInboxSync';
 import { Routes, Route, Navigate, useParams, useLocation } from 'react-router-dom';
 import { AuthenticateWithRedirectCallback } from '@clerk/clerk-react';
-const PersonalAssistant = lazy(() => import('./components/PersonalAssistant'));
-const ProductTour = lazy(() => import('./components/ProductTour'));
+const PersonalAssistant = lazyPage(() => import('./components/PersonalAssistant'));
+const ProductTour = lazyPage(() => import('./components/ProductTour'));
 /** Loads the guided tour only while it is running. */
 function TourHost() { const active = useTour(state => state.active); return active ? <ProductTour /> : null; }
-const Dashboard = lazy(() => import('./components/Dashboard'));
-const BillingPage = lazy(() => import('./components/BillingPage'));
-const Canvas = lazy(() => import('./components/Canvas'));
-const TimelineSection = lazy(() => import('./components/TimelineSection'));
-const TimetablePage = lazy(() => import('./components/TimetablePage'));
-const TodoSection = lazy(() => import('./components/TodoSection'));
-const AIWorkspaceHome = lazy(() => import('./components/AIWorkspaceHome'));
-const PersonalAIWorkspace = lazy(() => import('./components/PersonalAIWorkspace'));
-const StrabView = lazy(() => import('./components/StrabView'));
-const StrabHome = lazy(() => import('./components/StrabHome'));
-const CalendarView = lazy(() => import('./components/CalendarView'));
-const LandingPage = lazy(() => import('./components/LandingPage'));
-const AuthPage = lazy(() => import('./components/AuthPage'));
-const FeaturesPage = lazy(() => import('./components/FeaturesPage'));
-const TopicPage = lazy(() => import('./components/TopicPage'));
-const ConnectAIPage = lazy(() => import('./components/ConnectAIPage'));
-const ReportsSelectPage = lazy(() => import('./components/ReportsSelectPage'));
-const WorkspacePage = lazy(() => import('./components/WorkspacePage'));
-const JoinWorkspacePage = lazy(() => import('./components/JoinWorkspacePage'));
-const ProfilePage = lazy(() => import('./components/ProfilePage'));
-const CommunityPage = lazy(() => import('./components/CommunityPage'));
+const ChatPage = lazyPage(() => import('./components/chat/ChatPage'));
+const Dashboard = lazyPage(() => import('./components/Dashboard'));
+const BillingPage = lazyPage(() => import('./components/BillingPage'));
+const Canvas = lazyPage(() => import('./components/Canvas'));
+const TimelineSection = lazyPage(() => import('./components/TimelineSection'));
+const TimetablePage = lazyPage(() => import('./components/TimetablePage'));
+const TodoSection = lazyPage(() => import('./components/TodoSection'));
+const AIWorkspaceHome = lazyPage(() => import('./components/AIWorkspaceHome'));
+const PersonalAIWorkspace = lazyPage(() => import('./components/PersonalAIWorkspace'));
+const StrabView = lazyPage(() => import('./components/StrabView'));
+const StrabHome = lazyPage(() => import('./components/StrabHome'));
+const CalendarView = lazyPage(() => import('./components/CalendarView'));
+const LandingPage = lazyPage(() => import('./components/LandingPage'));
+const AuthPage = lazyPage(() => import('./components/AuthPage'));
+const FeaturesPage = lazyPage(() => import('./components/FeaturesPage'));
+const TopicPage = lazyPage(() => import('./components/TopicPage'));
+const ConnectAIPage = lazyPage(() => import('./components/ConnectAIPage'));
+const ReportsSelectPage = lazyPage(() => import('./components/ReportsSelectPage'));
+const JoinGroupPage = lazyPage(() => import('./components/chat/JoinGroupPage'));
+const ProfilePage = lazyPage(() => import('./components/ProfilePage'));
 import PushAccountGuard from './components/PushAccountGuard';
 import AuthGate from './components/AuthGate';
 import UserSyncOnLoad from './components/UserSyncOnLoad';
-const NotFoundPage = lazy(() => import('./components/NotFoundPage'));
+const NotFoundPage = lazyPage(() => import('./components/NotFoundPage'));
+import AppFrame from './components/AppFrame';
 import GlobalModals from './components/GlobalModals';
-const ProjectOverview = lazy(() => import('./components/ProjectOverview'));
+const ProjectOverview = lazyPage(() => import('./components/ProjectOverview'));
 
 function PersonalAIRedirect() {
   const { id } = useParams();
@@ -51,7 +53,10 @@ function CodeRedirect() {
   const location = useLocation();
   return <Navigate to={id ? `/strategy/${id}` : '/dashboard'} replace state={location.state} />;
 }
+/** Marketing and sign-in pages have no app navigation around them. */
+const PUBLIC_PATHS = new Set(['/', '/auth', '/auth/sign-up', '/features', '/sso-callback', ...topicPaths]);
 function App() {
+  const path = useLocation().pathname.replace(/(.)\/$/, '$1');
 
   return (
     <div className="min-h-[100dvh] w-full theme-page relative">
@@ -63,8 +68,10 @@ function App() {
     <ProjectSync />
     <McpInboxSync />
     <Suspense fallback={<div role="status" aria-label="Opening workspace" className="min-h-[100dvh] theme-page flex items-center justify-center"><span className="h-6 w-6 rounded-full border-2 border-[var(--border)] border-t-[var(--primary)] motion-safe:animate-spin" /></div>}>
-    <PersonalAssistant />
-    <TourHost />
+    <AppFrame publicPage={PUBLIC_PATHS.has(path)}>
+    <Suspense fallback={null}><PersonalAssistant /><TourHost /></Suspense>
+    <PageBoundary page={path}>
+    <Suspense fallback={<div role="status" aria-label="Opening workspace" className="min-h-[100dvh] theme-page flex items-center justify-center"><span className="h-6 w-6 rounded-full border-2 border-[var(--border)] border-t-[var(--primary)] motion-safe:animate-spin" /></div>}>
     <Routes>
       <Route path="/" element={<LandingPage />} />
       <Route path="/auth" element={<AuthPage />} />
@@ -73,6 +80,7 @@ function App() {
       {topicPaths.map(path => <Route key={path} path={path} element={<TopicPage />} />)}
       <Route path="/connect-ai" element={<ConnectAIPage />} />
       <Route path="/sso-callback" element={<AuthenticateWithRedirectCallback />} />
+      <Route path="/chats/:chatId?" element={<AuthGate><ChatPage /></AuthGate>} />
       <Route path="/dashboard" element={<AuthGate><Dashboard /></AuthGate>} />
       <Route path="/billing" element={<AuthGate><BillingPage /></AuthGate>} />
       <Route path="/project/:id" element={<AuthGate><ProjectPage><ProjectOverview /></ProjectPage></AuthGate>} />
@@ -93,13 +101,15 @@ function App() {
       <Route path="/ai/:id" element={<AuthGate><ProjectPage><PersonalAIWorkspace /></ProjectPage></AuthGate>} />
       <Route path="/strab/:id" element={BUILT_IN_AI_ENABLED ? <AuthGate><ProjectPage><StrabView /></ProjectPage></AuthGate> : <PersonalAIRedirect />} />
       <Route path="/code/:id" element={<AuthGate><CodeRedirect /></AuthGate>} />
-      <Route path="/workspace/:id" element={<AuthGate><WorkspacePage /></AuthGate>} />
-      <Route path="/join/:id" element={<AuthGate><JoinWorkspacePage /></AuthGate>} />
-      <Route path="/feed" element={<Navigate to="/community" replace />} />
-      <Route path="/community" element={<AuthGate><CommunityPage /></AuthGate>} />
+      {/* The Team section became group chats; old links open the chats. */}
+      {['/workspace/:id', '/community', '/feed'].map(path => <Route key={path} path={path} element={<Navigate to="/chats" replace />} />)}
+      <Route path="/join/:code" element={<AuthGate requireSignIn><JoinGroupPage /></AuthGate>} />
       <Route path="/profile/:username" element={<ProfilePage />} />
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
+    </Suspense>
+    </PageBoundary>
+    </AppFrame>
     </Suspense>
     </AccountWorkspace>
     </div>

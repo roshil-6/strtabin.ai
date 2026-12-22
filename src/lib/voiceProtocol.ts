@@ -15,7 +15,7 @@ export function decodePcm(base64: string): Float32Array {
     return Float32Array.from({ length: bytes.length / 2 }, (_, i) => view.getInt16(i * 2, true) / 32768);
 }
 
-export const ASSISTANT_SCREENS = ['dashboard', 'monitor', 'reports', 'calendar', 'timetable', 'community', 'ai', 'billing', 'overview', 'writing', 'flow', 'tasks', 'timeline'] as const;
+export const ASSISTANT_SCREENS = ['dashboard', 'monitor', 'reports', 'calendar', 'timetable', 'chats', 'ai', 'billing', 'overview', 'writing', 'flow', 'tasks', 'timeline'] as const;
 export type AssistantScreen = typeof ASSISTANT_SCREENS[number];
 export type VoiceDecision = 'apply' | 'cancel';
 export function parseVoiceDecision(value: unknown): VoiceDecision {

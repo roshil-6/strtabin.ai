@@ -153,7 +153,7 @@ function Workspace() {
         const next = editingReport ? existing.map(item => item.id === editingReport ? report : item) : [...existing, report];
         if (!updateReports(next)) return;
         setUndoSave({ before: existing.find(item => item.id === report.id) || null, after: report, undone: false });
-        setSelectedReport(report.id); setEditingReport(null); setReportTitle(''); setReportContent(''); setShots([]); setKeepShots(true); setMessage(/^proj_\d+$/.test(id) ? 'Report saved in this browser. Team report sync requires the updated workspace server.' : 'Report saved to this project in this browser.');
+        setSelectedReport(report.id); setEditingReport(null); setReportTitle(''); setReportContent(''); setShots([]); setKeepShots(true); setMessage(/^proj_\d+$/.test(id) ? 'Report saved in this browser. It could not be shared with your group yet.' : 'Report saved to this project in this browser.');
     };
     const contextTooLarge = packageText.length > REPORT_CONTEXT_LIMIT;
     const canGenerate = Boolean(userId) && hasSections && !generating && !contextTooLarge && Boolean(aiStatus) && aiStatus!.configured && aiStatus!.remaining !== 0;
