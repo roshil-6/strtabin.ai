@@ -1,3 +1,4 @@
+import { TimeField } from './DateField';
 import { useState, useRef, useEffect } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Plus, X, Calendar, Trash2, Bot, Clock, CheckCircle2, Circle, Layout, Bell, BellOff, ArrowLeft, Sparkles, Target, CalendarDays, ListChecks, Sun, Sunset, Moon, Zap } from 'lucide-react';
@@ -723,15 +724,9 @@ export default function CalendarView() {
                                         placeholder={selectedDateKey ? 'What needs to be done?' : 'Select a date first'}
                                         className="flex-1 bg-white/[0.04] border border-white/[0.06] rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-primary/30 focus:bg-primary/[0.02] transition-all placeholder-white/40"
                                     />
-                                    <div className="relative w-[90px] shrink-0 group">
-                                        <Clock size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-white/40 group-focus-within:text-primary/60 transition-colors pointer-events-none" />
-                                        <input
-                                            ref={timeInputRef}
-                                            type="time"
-                                            value={newEventTime}
-                                            onChange={(e) => setNewEventTime(e.target.value)}
-                                            className="w-full bg-white/[0.04] border border-white/[0.06] rounded-xl pl-7 pr-1.5 py-2.5 text-xs text-white focus:outline-none focus:border-primary/30 font-bold cursor-pointer [color-scheme:dark] [&::-webkit-calendar-picker-indicator]:opacity-30"
-                                        />
+                                    <div className="relative w-[124px] shrink-0 group">
+                                        <TimeField inputRef={timeInputRef} aria-label="Event time" value={newEventTime} onChange={setNewEventTime}
+                                            className="w-full bg-white/[0.04] border border-white/[0.06] rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:border-primary/30 font-bold [color-scheme:dark] [&::-webkit-calendar-picker-indicator]:opacity-30" />
                                     </div>
                                 </div>
                                 {/* Time presets */}
@@ -881,14 +876,8 @@ export default function CalendarView() {
                                 />
                                 <div className="flex gap-2 items-center">
                                     <div className="relative flex-1 group">
-                                        <Clock size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-white/40 pointer-events-none" />
-                                        <input
-                                            ref={timeInputRef}
-                                            type="time"
-                                            value={newEventTime}
-                                            onChange={(e) => setNewEventTime(e.target.value)}
-                                            className="w-full bg-white/[0.04] border border-white/[0.06] rounded-xl pl-9 pr-2 py-3 text-sm text-white focus:outline-none focus:border-primary/25 font-bold cursor-pointer [color-scheme:dark] [&::-webkit-calendar-picker-indicator]:opacity-40"
-                                        />
+                                        <TimeField inputRef={timeInputRef} aria-label="Event time" value={newEventTime} onChange={setNewEventTime}
+                                            className="w-full bg-white/[0.04] border border-white/[0.06] rounded-xl px-3 py-3 text-sm text-white focus:outline-none focus:border-primary/25 font-bold [color-scheme:dark] [&::-webkit-calendar-picker-indicator]:opacity-40" />
                                     </div>
                                     <div className="flex gap-1 shrink-0">
                                         {TIME_PRESETS.map(({ label, value, icon: Icon }) => (

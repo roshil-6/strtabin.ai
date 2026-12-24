@@ -1,8 +1,12 @@
+import Select from './Select';
+import Dialog from './Dialog';
+import BranchForm from './BranchForm';
+import { joinSplit, readSplit } from '../lib/writingSplit';
 import WritingQuickNotes from './WritingQuickNotes';
 import WritingDocument from './WritingDocument';
 import WritingFormatBar from './WritingFormatBar';
 import RichTextBlock from './RichTextBlock';
-import { writeWritingBlocks, writingPlainText } from '../lib/writingBranches';
+import { writingPlainText } from '../lib/writingBranches';
 import WritingPageTree from './WritingPageTree';
 import { writingKindLabel, appendWritingBranch, moveWritingPage, pageAncestors, ROOT_PAGE } from '../lib/writingPages';
 import type { WritingPage } from '../lib/writingPages';
@@ -92,9 +96,9 @@ function WritingProject({ canvasId, initialView = 'document' }: WritingSectionPr
             <div className="manuscript-toolbar"><div role="group" aria-label="Writing view"><button aria-pressed={view === 'document'} onClick={() => setView('document')}>Writing</button><button aria-pressed={view === 'cards'} onClick={() => setView('cards')}>Section board</button></div><button className="manuscript-add-page" disabled={pages.length >= 100} onClick={() => create(ROOT_PAGE)}>+ Add page</button><span className="manuscript-count">{pages.length} / 100 items</span></div>
             {/* At the main page the path is just the project name, already shown as the title. */}
             {selected !== ROOT_PAGE && <nav className="writing-breadcrumbs" aria-label="Page path"><button onClick={() => selectPage(ROOT_PAGE)}>{canvas?.name || canvas?.title || 'Main page'}</button>{pageAncestors(pages, selected).map(page => <span key={page.id}><span aria-hidden="true">/</span><button aria-current={page.id === selected ? 'page' : undefined} onClick={() => selectPage(page.id)}>{page.title || 'Untitled page'}</button></span>)}</nav>}
-            {current && <details className="manuscript-organise"><summary>Organise this {writingKindLabel(current.kind)}</summary><label>Type<select value={current.kind || 'page'} onChange={event => save(pages.map(page => page.id === selected ? { ...page, kind: event.target.value as WritingPage['kind'] } : page))}>{['part', 'section', 'scene', 'page'].map(value => <option key={value} value={value}>{writingKindLabel(value as WritingPage['kind'])}</option>)}</select></label><label>Move into<select value={current.parentId} onChange={event => reparent(event.target.value)}><option value={ROOT_PAGE}>Main page</option>{pages.filter(page => page.id !== selected && !pageAncestors(pages, page.id).some(ancestor => ancestor.id === selected)).map(page => <option value={page.id} key={page.id}>{page.title}</option>)}</select></label></details>}
+            {current && <details className="manuscript-organise"><summary>Organise this {writingKindLabel(current.kind)}</summary><label>Type<Select value={current.kind || 'page'} onChange={value => save(pages.map(page => page.id === selected ? { ...page, kind: value as WritingPage['kind'] } : page))} options={(['part', 'section', 'scene', 'page'] as const).map(value => ({ value, label: writingKindLabel(value) }))} /></label><label>Move into<Select value={current.parentId || ROOT_PAGE} onChange={reparent} options={[{ value: ROOT_PAGE, label: 'Main page' }, ...pages.filter(page => page.id !== selected && !pageAncestors(pages, page.id).some(ancestor => ancestor.id === selected)).map(page => ({ value: page.id, label: page.title || 'Untitled page' }))]} /></label></details>}
             <div className={`manuscript-workspace ${view} ${openNote && view === 'cards' ? 'with-note-editor' : ''}`}>
-                {view === 'cards' ? <><section className="manuscript-board expandable-scene-board" aria-label="Expandable section cards"><header><div><h3>{current?.title || 'Project sections'}</h3><p>Click a card to open its writing in a floating editor.</p></div><form className="manuscript-create" onSubmit={event => { event.preventDefault(); create(selected, newTitle.trim() || `Untitled ${writingKindLabel(kind)}`, [], kind); setNewTitle(''); }}><select aria-label="Type" value={kind} onChange={event => setKind(event.target.value as NonNullable<WritingPage['kind']>)}><option value="part">Part</option><option value="section">Section</option><option value="scene">Note</option></select><input aria-label="Title" value={newTitle} maxLength={200} placeholder={`New ${writingKindLabel(kind)} title…`} onChange={event => setNewTitle(event.target.value)} /><button type="submit" disabled={pages.length >= 100}><Plus size={14} />Add</button></form></header><div className="scene-box-grid">{(current && current.kind && current.kind !== 'page' ? [current] : pages.filter(page => page.parentId === selected)).map(page => renderCard(page))}</div>{!pages.length && <p className="manuscript-empty">Add your first part, section or note above. Its writing opens in a floating editor.</p>}</section>{openNote && <FloatingNoteEditor key={openNote.id} title={openNote.title || 'Untitled'} kindLabel={writingKindLabel(openNote.kind)} close={() => setOpenNoteId(null)}
+                {view === 'cards' ? <><section className="manuscript-board expandable-scene-board" aria-label="Expandable section cards"><header><div><h3>{current?.title || 'Project sections'}</h3><p>Click a card to open its writing in a floating editor.</p></div><form className="manuscript-create" onSubmit={event => { event.preventDefault(); create(selected, newTitle.trim() || `Untitled ${writingKindLabel(kind)}`, [], kind); setNewTitle(''); }}><Select small label="Type" value={kind} onChange={value => setKind(value as NonNullable<WritingPage['kind']>)} options={[{ value: 'part', label: 'Part' }, { value: 'section', label: 'Section' }, { value: 'scene', label: 'Note' }]} /><input aria-label="Title" value={newTitle} maxLength={200} placeholder={`New ${writingKindLabel(kind)} title…`} onChange={event => setNewTitle(event.target.value)} /><button type="submit" disabled={pages.length >= 100}><Plus size={14} />Add</button></form></header><div className="scene-box-grid">{(current && current.kind && current.kind !== 'page' ? [current] : pages.filter(page => page.parentId === selected)).map(page => renderCard(page))}</div>{!pages.length && <p className="manuscript-empty">Add your first part, section or note above. Its writing opens in a floating editor.</p>}</section>{openNote && <FloatingNoteEditor key={openNote.id} title={openNote.title || 'Untitled'} kindLabel={writingKindLabel(openNote.kind)} close={() => setOpenNoteId(null)}
                     actions={(['part', 'section', 'scene'] as const).map(type => <button key={type} disabled={pages.length >= 100} title={`Add a ${writingKindLabel(type)} inside this ${writingKindLabel(openNote.kind)}`} onClick={() => create(openNote.id, `Untitled ${writingKindLabel(type)}`, [], type)}>+ {writingKindLabel(type)}</button>)}>
                     <WritingEditor canvasId={canvasId} pageId={openNote.id} />
                 </FloatingNoteEditor>}</> : <WritingEditor key={selected} canvasId={canvasId} pageId={selected} onHideBars={() => setFocusWriting(true)} /> }
@@ -173,9 +177,6 @@ function WritingEditor({ canvasId, pageId, onHideBars }: WritingSectionProps & {
 
     // Branch state
     const [showBranchModal, setShowBranchModal] = useState(false);
-    const [branchTopic, setBranchTopic] = useState('');
-    const [branchCount, setBranchCount] = useState(3);
-    const [branchItems, setBranchItems] = useState(['', '', '', '', '', '']);
 
     // Document Preview state
     const [previewDoc, setPreviewDoc] = useState<{ url: string; name: string } | null>(null);
@@ -218,39 +219,12 @@ function WritingEditor({ canvasId, pageId, onHideBars }: WritingSectionProps & {
         setTitle(canvas.name || canvas.title || '');
         const storeContent = canvas.writingContent || "";
 
-        if (storeContent.includes("<<<SPLIT_SECTION_START>>>")) {
+        const { main, split } = readSplit(storeContent);
+        if (split) {
             setIsSplitMode(true);
-
-            const startIdx = storeContent.indexOf("<<<SPLIT_SECTION_START>>>");
-            // Main content is everything before the split marker
-            const mainPart = storeContent.substring(0, startIdx);
-            // Keep user spaces intact; only remove the single delimiter newline we inject before split marker.
-            setContent(mainPart.endsWith('\n') ? mainPart.slice(0, -1) : mainPart);
-
-            const sepMatch = storeContent.match(/<<<SPLIT_SECTION_SEP>>>/);
-            const endMatch = storeContent.match(/<<<SPLIT_SECTION_END>>>/);
-            const startMatch = storeContent.match(/<<<SPLIT_SECTION_START>>>/);
-
-            if (startMatch && sepMatch && endMatch) {
-                const partA = storeContent.substring(startIdx + startMatch[0].length, sepMatch.index!);
-                const partB = storeContent.substring(sepMatch.index! + sepMatch[0].length, endMatch.index!);
-
-                const hAMatch = partA.match(/<<<HEADING_A:(.*?)>>>/);
-                const hBMatch = partB.match(/<<<HEADING_B:(.*?)>>>/);
-
-                setHeadingA(hAMatch ? hAMatch[1] : 'Column A');
-                setHeadingB(hBMatch ? hBMatch[1] : 'Column B');
-                const sectionA = partA
-                    .replace(/<<<HEADING_A:.*?>>>/g, '')
-                    .replace(/^\n/, '')
-                    .replace(/\n$/, '');
-                const sectionB = partB
-                    .replace(/<<<HEADING_B:.*?>>>/g, '')
-                    .replace(/^\n/, '')
-                    .replace(/\n$/, '');
-                setContentA(sectionA);
-                setContentB(sectionB);
-            }
+            setContent(main);
+            setHeadingA(split.headingA); setHeadingB(split.headingB);
+            setContentA(split.contentA); setContentB(split.contentB);
         } else {
             setIsSplitMode(false);
             const stripped = storeContent.replace(/<<<SECTION_ID:[^>]+>>>/g, '');
@@ -266,10 +240,7 @@ function WritingEditor({ canvasId, pageId, onHideBars }: WritingSectionProps & {
     const buildStorageString = (
         main: string, ca: string, cb: string, ha: string, hb: string, splitActive: boolean
     ) => {
-        if (splitActive) {
-            return `${main}\n<<<SPLIT_SECTION_START>>>\n<<<HEADING_A:${ha}>>>\n${ca}\n<<<SPLIT_SECTION_SEP>>>\n<<<HEADING_B:${hb}>>>\n${cb}\n<<<SPLIT_SECTION_END>>>`;
-        }
-        return main;
+        return joinSplit(main, splitActive ? { headingA: ha, headingB: hb, contentA: ca, contentB: cb } : null);
     };
 
     // Persist every input, including IME composition, before a route or page can change.
@@ -330,14 +301,6 @@ function WritingEditor({ canvasId, pageId, onHideBars }: WritingSectionProps & {
             setIsSplitMode(true);
             updateCanvasWriting(canvasId, buildStorageString(content, contentA, contentB, headingA, headingB, true));
         }
-    };
-
-    const handleCreateBranch = () => {
-        if (!branchTopic.trim()) return;
-        handleContentChange(content + '\n' + writeWritingBlocks([{ nodes: [{ label: branchTopic.trim(), depth: 0 }, ...branchItems.slice(0, branchCount).map((label, index) => ({ label: label.trim() || `Branch ${index + 1}`, depth: 1 }))] }]) + '\n');
-        setShowBranchModal(false);
-        setBranchTopic('');
-        setBranchItems(['', '', '', '', '', '']);
     };
 
     const wc = [writingPlainText(content), ...(isSplitMode ? [headingA, writingPlainText(contentA), headingB, writingPlainText(contentB)] : [])].join(' ').trim().split(/\s+/).filter(Boolean).length;
@@ -581,73 +544,7 @@ function WritingEditor({ canvasId, pageId, onHideBars }: WritingSectionProps & {
 
             {/* Branch Creation Modal */}
                 {showBranchModal && (
-                <div className="absolute top-14 md:top-16 right-2 md:right-4 w-[calc(100vw-1rem)] max-w-[320px] theme-panel backdrop-blur-xl border border-[var(--border)] rounded-2xl shadow-[0_12px_48px_rgba(0,0,0,0.15)] p-4 md:p-5 z-50 animate-in slide-in-from-top-2 fade-in duration-200">
-                    <div className="flex justify-between items-center mb-4">
-                        <h3 className="text-[var(--text)] font-bold flex items-center gap-2">
-                            <GitBranch size={16} className="text-primary" />
-                            Insert writing hierarchy
-                        </h3>
-                        <button onClick={() => setShowBranchModal(false)} className="text-[var(--text-muted)] hover:text-[var(--text)]">
-                            <X size={16} />
-                        </button>
-                    </div>
-
-                    <div className="space-y-4">
-                        <div>
-                            <label className="block text-xs uppercase font-bold text-[var(--text-muted)] mb-1">Topic Heading</label>
-                            <input
-                                autoFocus
-                                type="text"
-                                value={branchTopic}
-                                onChange={e => setBranchTopic(e.target.value.slice(0, 100))}
-                                placeholder="Core Topic..."
-                                maxLength={100}
-                                aria-label="Branch topic"
-                                className="w-full bg-[var(--input-bg)] border border-[var(--input-border)] rounded p-3 text-base text-[var(--text)] focus:border-primary/50 outline-none transition-colors placeholder-[var(--text-muted)]"
-                            />
-                        </div>
-
-                        <div>
-                            <div className="flex justify-between text-xs uppercase font-bold text-[var(--text-muted)] mb-2">
-                                <span>Branches</span>
-                                <span>{branchCount}</span>
-                            </div>
-                            <input
-                                type="range"
-                                min="1"
-                                max="6"
-                                value={branchCount}
-                                onChange={e => setBranchCount(Number(e.target.value))}
-                                className="w-full h-1 bg-[#333] rounded-lg appearance-none cursor-pointer accent-primary"
-                            />
-                        </div>
-
-                        <div className="space-y-2 max-h-[200px] overflow-y-auto pr-1 custom-scrollbar">
-                            {Array.from({ length: branchCount }).map((_, i) => (
-                                <input
-                                    key={i}
-                                    type="text"
-                                    value={branchItems[i]}
-                                    onChange={e => {
-                                        const newItems = [...branchItems];
-                                        newItems[i] = e.target.value;
-                                        setBranchItems(newItems);
-                                    }}
-                                    placeholder={`Branch ${i + 1}`}
-                                    className="w-full bg-[var(--input-bg)] border border-[var(--input-border)] rounded p-3 text-base text-[var(--text)] focus:border-primary/50 outline-none transition-colors placeholder-[var(--text-muted)]"
-                                />
-                            ))}
-                        </div>
-
-                        <button
-                            onClick={handleCreateBranch}
-                            disabled={!branchTopic.trim()}
-                            className="w-full py-2 bg-primary text-black font-bold rounded hover:bg-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                            Insert into writing
-                        </button>
-                    </div>
-                </div>
+                    <Dialog title="Insert branches" close={() => setShowBranchModal(false)}><BranchForm action="Insert into writing" onInsert={block => { handleContentChange(`${content}\n${block}\n`); setShowBranchModal(false); }} /></Dialog>
             )}
 
 

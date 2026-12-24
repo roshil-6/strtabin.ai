@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@clerk/clerk-react';
 import toast from 'react-hot-toast';
@@ -12,10 +12,13 @@ import { isTeamProject, listedProjects } from '../../lib/projectVisibility';
 import { isRemoteProject } from '../../hooks/useProjectLoader';
 import { projectIdFromPath } from '../../lib/productTour';
 import ChatCapsuleDialog from '../ChatCapsuleDialog';
+import Select from '../Select';
 import ChatAvatar from './ChatAvatar';
 import ChatComposer from './ChatComposer';
 import ChatInfo from './ChatInfo';
 import { ChatMessage, PendingBubble } from './ChatMessage';
+import { draftPlainText } from '../../lib/chatWriting';
+import { foldSplit } from '../../lib/writingSplit';
 import ProjectPicker from './ProjectPicker';
 import { addTask, addWriting, projectTitle } from './projectActions';
 
@@ -41,6 +44,7 @@ export default function ChatThread({ chatId, docked = false }: { chatId: number;
     const typing = useChats(state => state.typing[chatId]);
     const chosen = useChats(state => state.selectedProject[chatId]);
     const connected = useChats(state => state.me !== null);
+    const textSize = useChats(state => state.textSize);
     const canvases = useStore(state => state.canvases);
     const [reply, setReply] = useState<Message | null>(null);
     const [panel, setPanel] = useState<'info' | 'project' | 'capsule' | null>(null);
@@ -119,7 +123,9 @@ export default function ChatThread({ chatId, docked = false }: { chatId: number;
         toast.success(`Added to ${kind === 'task' ? 'tasks' : 'writing'} in ${projectTitle(ref)}`);
     }, [ref, userId]);
     const addMessageTo = useCallback((kind: 'task' | 'writing') => (message: Message) => {
-        void addTo(kind, message.content).catch(cause => toast.error(cause instanceof Error ? cause.message : 'Could not add this.'));
+        const written = messageMeta(message.metadata).markdown;
+        const text = !written ? message.content : kind === 'writing' ? foldSplit(message.content) : draftPlainText(message.content).replace(/\s*\n\s*/g, ' · ');
+        void addTo(kind, text).catch(cause => toast.error(cause instanceof Error ? cause.message : 'Could not add this.'));
     }, [addTo]);
     const onTask = useMemo(() => addMessageTo('task'), [addMessageTo]);
     const onWriting = useMemo(() => addMessageTo('writing'), [addMessageTo]);
@@ -160,7 +166,7 @@ export default function ChatThread({ chatId, docked = false }: { chatId: number;
         if (!ref) { setPanel('project'); return false; }
         if (item.type === 'open') { openTool(item.tool, ref); return true; }
         await addTo(item.type === 'task' ? 'task' : 'writing', item.text);
-        useChats.getState().send(chatId, { type: 'text', content: item.type === 'task' ? `Task added: ${item.text}` : item.text });
+        useChats.getState().send(chatId, item.type === 'task' ? { type: 'text', content: `Task added: ${item.text}` } : { type: 'text', content: item.text, options: { markdown: true } });
         toLatest();
         return true;
     };
@@ -174,7 +180,7 @@ export default function ChatThread({ chatId, docked = false }: { chatId: number;
     };
     const tool = docked ? activeTool(location.pathname, location.search) : null;
 
-    return <section className="chat-thread" data-docked={docked || undefined} aria-label={`Chat: ${title}`}
+    return <section className="chat-thread" data-docked={docked || undefined} aria-label={`Chat: ${title}`} style={{ '--chat-text': `${textSize}px` } as CSSProperties}
         onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); setDragging(true); } }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false); }} onDrop={drop}>
         <header className="chat-head">
             <button type="button" className="chat-icon chat-back" aria-label="Back to chats" onClick={() => navigate('/chats')}><ArrowLeft size={21} /></button>
@@ -185,7 +191,7 @@ export default function ChatThread({ chatId, docked = false }: { chatId: number;
         {/* Beside a project, that page already shows the tools. */}
         {!(docked && projects.length < 2) && <div className="chat-project-bar">
             {current ? <>
-                {projects.length > 1 ? <select aria-label="Project" value={current.ref} onChange={event => docked ? openTool(tool || 'writing', event.target.value) : useChats.getState().selectProject(chatId, event.target.value)}>{projects.map(project => <option key={project.ref} value={project.ref}>{nameOf(project)}</option>)}</select>
+                {projects.length > 1 ? <Select small label="Project" value={current.ref} onChange={next => docked ? openTool(tool || 'writing', next) : useChats.getState().selectProject(chatId, next)} options={projects.map(project => ({ value: project.ref, label: nameOf(project) }))} />
                     : nameOf(current) !== title && <strong title={nameOf(current)}>{nameOf(current)}</strong>}
                 {!docked && <nav aria-label={`Open ${nameOf(current)}`}>{PROJECT_TOOLS.map(item => <button key={item.id} type="button" onClick={() => openTool(item.id, current.ref)}>{item.label}</button>)}</nav>}
                 <button type="button" className="chat-icon" title="Add a project" aria-label="Add a project" onClick={() => setPanel('project')}><Plus size={18} /></button>

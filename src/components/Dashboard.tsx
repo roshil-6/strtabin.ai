@@ -1,3 +1,5 @@
+import { DateField } from './DateField';
+import './Popover.css';
 import { useAccountTransition } from '../store/useAccountTransition';
 import { dashboardDestination } from '../lib/dashboardDestination';
 import CompactProjectCard from './CompactProjectCard';
@@ -990,17 +992,7 @@ export default function Dashboard() {
                                                 >
                                                     Today
                                                 </button>
-                                                <label className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[var(--input-bg)] border border-[var(--input-border)] text-sm text-[var(--text)] cursor-pointer hover:border-primary/30 transition-colors">
-                                                    <Calendar size={14} className="text-[var(--text-muted)]" />
-                                                    <input
-                                                        type="date"
-                                                        value={dateKey}
-                                                        onChange={(e) => setSelectedLogDate(e.target.value)}
-                                                        className="bg-transparent outline-none text-[var(--text)] [color-scheme:inherit]"
-                                                        max={todayKey}
-                                                        title="Pick a date to record execution"
-                                                    />
-                                                </label>
+                                                <DateField small required label="Date to record" value={dateKey} max={todayKey} onChange={setSelectedLogDate} />
                                                 {datesWithLogs.length > 0 && (
                                                     <div className="flex items-center gap-1.5 flex-wrap">
                                                         <span className="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-wider">Recent:</span>
@@ -1356,11 +1348,11 @@ export default function Dashboard() {
                                         <Copy size={14} />
                                     </button>
                                     {showDuplicateMenu === p.id && (
-                                        <div className="absolute top-full right-0 mt-2 w-52 md:w-56 max-w-[calc(100vw-2rem)] max-h-[min(280px,60vh)] overflow-y-auto bg-[var(--bg-panel)] backdrop-blur-xl border border-[var(--border-strong)] rounded-2xl shadow-[0_12px_48px_rgba(0,0,0,0.6)] py-2 z-[100] animate-in slide-in-from-top-2 duration-200">
-                                            <p className="px-4 py-2 text-[10px] uppercase font-semibold tracking-widest text-primary border-b border-[var(--border)] mb-1 sticky top-0 bg-[var(--bg-panel)] backdrop-blur-xl">Duplicate to...</p>
-                                            <button onClick={(e) => { e.stopPropagation(); duplicateCanvas(p.id, null); setShowDuplicateMenu(null); toast.success('Duplicated to General Projects'); }} className="w-full text-left px-4 py-2.5 text-xs font-bold transition-all hover:bg-[var(--input-bg)] flex items-center gap-3 text-[var(--text-muted)] hover:text-[var(--text)]"><Layout size={14} /> General Projects</button>
-                                            <button onClick={(e) => { e.stopPropagation(); handleDuplicateToFreshFolder(p.id); }} className="w-full text-left px-4 py-2.5 text-xs font-bold transition-all hover:bg-[var(--input-bg)] flex items-center gap-3 text-primary"><FolderPlus size={14} /> New Fresh Folder...</button>
-                                            {Object.values(folders).map(f => (<button key={f.id} onClick={(e) => { e.stopPropagation(); duplicateCanvas(p.id, f.id); setShowDuplicateMenu(null); toast.success(`Duplicated to ${f.name}`); }} className="w-full text-left px-4 py-2.5 text-xs font-bold transition-all hover:bg-[var(--input-bg)] flex items-center gap-3 text-[var(--text-muted)] hover:text-[var(--text)]"><Folder size={14} /> {f.name}</button>))}
+                                        <div className="project-menu">
+                                            <p>Duplicate to</p>
+                                            <button onClick={(e) => { e.stopPropagation(); duplicateCanvas(p.id, null); setShowDuplicateMenu(null); toast.success('Duplicated to General Projects'); }}><Layout size={14} /> General Projects</button>
+                                            <button onClick={(e) => { e.stopPropagation(); handleDuplicateToFreshFolder(p.id); }}><FolderPlus size={14} /> New folder…</button>
+                                            {Object.values(folders).map(f => (<button key={f.id} onClick={(e) => { e.stopPropagation(); duplicateCanvas(p.id, f.id); setShowDuplicateMenu(null); toast.success(`Duplicated to ${f.name}`); }}><Folder size={14} /> {f.name}</button>))}
                                         </div>
                                     )}
                                 </div>
@@ -1370,11 +1362,11 @@ export default function Dashboard() {
                                         <Folders size={14} />
                                     </button>
                                     {showMoveMenu === p.id && (
-                                        <div className="absolute top-full right-0 mt-2 w-52 md:w-56 max-w-[calc(100vw-2rem)] max-h-[min(280px,60vh)] overflow-y-auto bg-[var(--bg-panel)] backdrop-blur-xl border border-[var(--border-strong)] rounded-2xl shadow-[0_12px_48px_rgba(0,0,0,0.6)] py-2 z-[100] animate-in slide-in-from-top-2 duration-200">
-                                            <p className="px-4 py-2 text-[10px] uppercase font-semibold tracking-widest text-[var(--text-dim)] border-b border-[var(--border)] mb-1 sticky top-0 bg-[var(--bg-panel)] backdrop-blur-xl">Move to...</p>
-                                            <button onClick={(e) => { e.stopPropagation(); handleMoveToFolder(p.id, null); }} className={`w-full text-left px-4 py-2.5 text-xs font-bold transition-all hover:bg-[var(--input-bg)] flex items-center gap-3 ${p.folderId === null ? 'text-primary' : 'text-[var(--text-muted)]'}`}><Layout size={14} /> General Projects</button>
-                                            <button onClick={(e) => { e.stopPropagation(); handleMoveToFreshFolder(p.id); }} className="w-full text-left px-4 py-2.5 text-xs font-bold transition-all hover:bg-[var(--input-bg)] flex items-center gap-3 text-primary"><FolderPlus size={14} /> New Fresh Folder...</button>
-                                            {Object.values(folders).map(f => (<button key={f.id} onClick={(e) => { e.stopPropagation(); handleMoveToFolder(p.id, f.id); }} className={`w-full text-left px-4 py-2.5 text-xs font-bold transition-all hover:bg-[var(--input-bg)] flex items-center gap-3 ${p.folderId === f.id ? 'text-primary' : 'text-[var(--text-muted)]'}`}><Folder size={14} /> {f.name}</button>))}
+                                        <div className="project-menu">
+                                            <p>Move to</p>
+                                            <button onClick={(e) => { e.stopPropagation(); handleMoveToFolder(p.id, null); }} data-current={p.folderId === null || undefined}><Layout size={14} /> General Projects</button>
+                                            <button onClick={(e) => { e.stopPropagation(); handleMoveToFreshFolder(p.id); }}><FolderPlus size={14} /> New folder…</button>
+                                            {Object.values(folders).map(f => (<button key={f.id} onClick={(e) => { e.stopPropagation(); handleMoveToFolder(p.id, f.id); }} data-current={p.folderId === f.id || undefined}><Folder size={14} /> {f.name}</button>))}
                                         </div>
                                     )}
                                 </div>

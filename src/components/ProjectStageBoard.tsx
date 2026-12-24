@@ -1,3 +1,4 @@
+import Select from './Select';
 import { Flame, GripVertical, ListTodo } from 'lucide-react';
 import type { CanvasData, ProjectStage } from '../store/useStore';
 import { PROJECT_STAGES, PROJECT_STAGE_IDS, projectStage } from '../lib/projectStages';
@@ -40,9 +41,7 @@ export default function ProjectStageBoard({ projects, onMove, onOpen }: Props) {
                         </div>}
                         <footer>
                             {project.isStuck && <span className="psb-flag"><Flame size={12} />Blocked</span>}
-                            <select aria-label={`Stage of ${title}`} value={current} onChange={event => onMove(project.id, event.target.value as ProjectStage)}>
-                                {PROJECT_STAGES.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
-                            </select>
+                            <Select small label={`Stage of ${title}`} value={current} onChange={stage => onMove(project.id, stage as ProjectStage)} options={PROJECT_STAGES.map(option => ({ value: option.id, label: option.label }))} />
                         </footer>
                     </article>;
                 })}

@@ -385,6 +385,8 @@ export function registerChatRoutes(app, clerkClient) {
             if (req.body?.canvasId) metadata.canvasId = sanitize(req.body.canvasId, 100);
             if (shareId) metadata.shareId = sanitize(shareId, 50);
             if (fileName) metadata.fileName = sanitize(fileName, 200);
+            // Written with the writing tools; the client shows its formatting.
+            if (msgType === 'text' && req.body?.markdown === true) metadata.markdown = true;
             if (msgType === 'file' && Number.isFinite(voiceSeconds) && voiceSeconds >= 0) metadata.voiceSeconds = Math.min(3600, Math.round(voiceSeconds));
 
             const msgId = await createMessage(id, req.userId, contentOrUrl || '[file]', msgType, replyToId || null, Object.keys(metadata).length ? metadata : null);

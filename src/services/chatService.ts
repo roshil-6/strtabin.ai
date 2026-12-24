@@ -127,6 +127,7 @@ export const chatService = {
       fileUrl?: string;
       fileName?: string;
       voiceSeconds?: number;
+      markdown?: boolean;
       projectId?: number;
       projectTitle?: string;
       workspaceId?: number;

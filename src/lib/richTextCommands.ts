@@ -1,3 +1,4 @@
+import useModalStore from '../store/useModalStore.ts';
 import { htmlToMarkdown, markdownToHtml, HIGHLIGHT_COLORS, highlightColorFromCss, isHighlightColor, type HighlightColor } from './richText.ts';
 import type { MarkdownFormat } from './markdownFormat.ts';
 
@@ -135,12 +136,14 @@ export function applyRichFormat(editor: HTMLElement, format: RichFormat, color: 
             }
             const selection = window.getSelection()!;
             const saved = selection.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
-            const entered = window.prompt('Link address', 'https://');
-            if (!entered || !/^(https?:\/\/|mailto:)\S+$/i.test(entered.trim())) break;
-            editor.focus();
-            if (saved) { selection.removeAllRanges(); selection.addRange(saved); }
-            if (selection.isCollapsed) exec('insertHTML', `<a href="${escapeHtml(entered.trim())}">${escapeHtml(entered.trim())}</a>`);
-            else exec('createLink', entered.trim());
+            void useModalStore.getState().prompt('Link address', 'https://').then(entered => {
+                const url = entered?.trim() || '';
+                if (!/^(https?:\/\/|mailto:)\S+$/i.test(url) || !editor.isConnected) return;
+                editor.focus();
+                if (saved) { selection.removeAllRanges(); selection.addRange(saved); }
+                if (selection.isCollapsed) exec('insertHTML', `<a href="${escapeHtml(url)}">${escapeHtml(url)}</a>`);
+                else exec('createLink', url);
+            });
             break;
         }
     }

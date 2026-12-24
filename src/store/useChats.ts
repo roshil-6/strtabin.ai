@@ -32,6 +32,9 @@ type ChatState = {
     activeId: number | null;
     dock: Dock | null;
     dockOpen: boolean;
+    /** Size of message text, set with A− and A+. */
+    textSize: number;
+    setTextSize: (size: number) => void;
     connect: (getToken: () => Promise<string | null>) => () => void;
     reload: () => Promise<void>;
     /** Accept or decline an invitation; returns the chat that was joined. */
@@ -56,6 +59,9 @@ type ChatState = {
 };
 
 const DOCK_KEY = 'stratabin-chat-dock';
+const TEXT_KEY = 'stratabin-chat-text-size';
+const clampSize = (size: number) => Math.max(13, Math.min(22, size));
+function storedTextSize() { try { return clampSize(Number(localStorage.getItem(TEXT_KEY)) || 15); } catch { return 15; } }
 const emptyThread: Thread = { items: [], loaded: false, hasOlder: false, loadingOlder: false, error: '' };
 const messageOf = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
 const byRecent = (chats: Chat[]) => [...chats].sort((a, b) => chatActivity(b) - chatActivity(a));
@@ -136,7 +142,12 @@ export const useChats = create<ChatState>((set, get) => {
 
     return {
         me: null, chats: [], contacts: [], invitations: [], status: 'idle', error: '', threads: {}, pending: {}, drafts: {}, typing: {},
-        selectedProject: {}, activeId: null, dock: storedDock(), dockOpen: true,
+        selectedProject: {}, activeId: null, dock: storedDock(), dockOpen: true, textSize: storedTextSize(),
+        setTextSize: size => {
+            const textSize = clampSize(size);
+            try { localStorage.setItem(TEXT_KEY, String(textSize)); } catch { /* Only this visit remembers it. */ }
+            set({ textSize });
+        },
         token: () => getToken(),
 
         connect: source => {

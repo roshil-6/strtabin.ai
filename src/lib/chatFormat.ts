@@ -1,9 +1,12 @@
 /** Pure helpers for the chat interface: times, previews, inline formatting and slash commands. */
+import { writingPlainText } from './writingBranches.ts';
 
 export type MessageMeta = {
     replyToId?: number;
     fileName?: string;
     voiceSeconds?: number;
+    /** The text uses the writing tools' formatting. */
+    markdown?: boolean;
     canvasId?: string;
     canvasName?: string;
     highlightText?: string;
@@ -59,6 +62,7 @@ export function previewText(type: string | null | undefined, content: string | n
     const meta = messageMeta(metadata);
     if (type === 'image') return 'Photo';
     if (type === 'file') return meta.voiceSeconds !== undefined ? `Voice message (${durationLabel(meta.voiceSeconds)})` : meta.fileName || 'Document';
+    if (meta.markdown) return writingPlainText(content || '').replace(/\s+/g, ' ').trim();
     return formatMessage(content || '').map(part => part.text).join('').replace(/\s+/g, ' ').trim();
 }
 

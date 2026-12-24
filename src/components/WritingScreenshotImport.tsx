@@ -9,7 +9,7 @@ import { MAX_SHOTS, prepareShot, shotPayload, extractTextOnDevice, type ReportSh
 type AiStatus = { pro: boolean; configured: boolean; remaining?: number; limit: number };
 
 /** Writing toolbar dialog: turn screenshots of an AI chat into text on this page, or attach them as images. */
-export default function WritingScreenshotImport({ insertText, addImages, close }: { insertText: (text: string) => void; addImages: (images: string[]) => void; close: () => void }) {
+export default function WritingScreenshotImport({ insertText, addImages, close, place = 'page' }: { place?: 'page' | 'message'; insertText: (text: string) => void; addImages: (images: string[]) => void; close: () => void }) {
     const { userId, getToken } = useAuth();
     const [shots, setShots] = useState<ReportShot[]>([]);
     const [busy, setBusy] = useState<null | 'loading' | 'ai' | 'ocr'>(null);
@@ -64,7 +64,7 @@ export default function WritingScreenshotImport({ insertText, addImages, close }
             if (!response.ok || typeof data.content !== 'string' || !data.content.trim()) { setMessage(typeof data.error === 'string' ? data.error : 'The screenshots could not be read. Try again, or extract without AI.'); return; }
             const title = typeof data.title === 'string' && data.title.trim() ? `## ${data.title.trim()}\n\n` : '';
             setResult(title + data.content.trim());
-            setMessage(`Extracted with Stratabin AI. Review it, then add it to the page.${remaining !== undefined ? ` ${remaining} Sasha ${remaining === 1 ? 'request' : 'requests'} left today.` : ''}`);
+            setMessage(`Extracted with Stratabin AI. Review it, then add it to the ${place}.${remaining !== undefined ? ` ${remaining} Sasha ${remaining === 1 ? 'request' : 'requests'} left today.` : ''}`);
         } catch { setMessage('Could not reach Stratabin. Check your connection, or extract without AI.'); }
         finally { setBusy(null); }
     };
@@ -75,7 +75,7 @@ export default function WritingScreenshotImport({ insertText, addImages, close }
             const text = await extractTextOnDevice(shots, setProgress);
             if (!text.trim()) { setMessage('No text was found in these screenshots. Try clearer screenshots, or add them as images.'); return; }
             setResult(text);
-            setMessage('Text read on this device. Check headings, lists and tables, then add it to the page.');
+            setMessage(`Text read on this device. Check headings, lists and tables, then add it to the ${place}.`);
         } catch { setMessage('Text could not be read on this device. Check your connection (the reader downloads once), or add the screenshots as images.'); }
         finally { setBusy(null); }
     };
@@ -101,7 +101,7 @@ export default function WritingScreenshotImport({ insertText, addImages, close }
                 <button type="button" aria-label="Close" title="Close (Esc)" disabled={!!busy} onClick={close}><X size={18} /></button>
             </header>
             {result === null ? <>
-                <p>Upload screenshots of a Claude, ChatGPT or Gemini chat in reading order. Extract the writing into this page, or keep the screenshots as images.</p>
+                <p>Upload screenshots of a Claude, ChatGPT or Gemini chat in reading order. Extract the writing into this {place}, or keep the screenshots as images.</p>
                 <button type="button" className="writing-shot-drop" disabled={busy === 'loading' || shots.length >= MAX_SHOTS} onClick={() => input.current?.click()} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); void addShots(event.dataTransfer.files); }}>
                     {busy === 'loading' ? <Loader2 size={22} className="writing-shot-spin" /> : <Images size={22} />}
                     <strong>{shots.length ? 'Add more screenshots' : 'Choose screenshots'}</strong>
@@ -117,7 +117,7 @@ export default function WritingScreenshotImport({ insertText, addImages, close }
                     <div className="writing-shot-actions">
                         <button type="button" className="is-primary" disabled={!canUseAi} aria-busy={busy === 'ai'} onClick={() => void extractWithAi()}>{busy === 'ai' ? <Loader2 size={18} className="writing-shot-spin" /> : <Sparkles size={18} />}<span><strong>{busy === 'ai' ? 'Reading screenshots…' : 'Extract with Stratabin AI'}</strong><small>Keeps headings, lists and tables · 1 Sasha request</small></span></button>
                         <button type="button" disabled={!!busy} aria-busy={busy === 'ocr'} onClick={() => void extractWithoutAi()}>{busy === 'ocr' ? <Loader2 size={18} className="writing-shot-spin" /> : <ScanText size={18} />}<span><strong>{busy === 'ocr' ? `Reading text… ${Math.round(progress * 100)}%` : 'Extract without AI'}</strong><small>Free · runs on this device · plain text</small></span></button>
-                        <button type="button" disabled={!!busy || shots.some(shot => !shot.stored)} title={shots.some(shot => !shot.stored) ? 'A screenshot is too large to keep as an image' : undefined} onClick={keepAsImages}><Images size={18} /><span><strong>Add as images</strong><small>Attach the screenshots to this page</small></span></button>
+                        <button type="button" disabled={!!busy || shots.some(shot => !shot.stored)} title={shots.some(shot => !shot.stored) ? 'A screenshot is too large to keep as an image' : undefined} onClick={keepAsImages}><Images size={18} /><span><strong>Add as images</strong><small>{place === 'page' ? 'Attach the screenshots to this page' : 'Send the screenshots as photos'}</small></span></button>
                     </div>
                     <p className="writing-shot-help">{help}</p>
                 </>}
@@ -126,7 +126,7 @@ export default function WritingScreenshotImport({ insertText, addImages, close }
                 <textarea id="writing-shot-result" value={result} rows={14} onChange={event => setResult(event.target.value)} />
                 <div className="writing-shot-footer">
                     <button type="button" onClick={() => { setResult(null); setMessage(''); }}>Back</button>
-                    <button type="button" className="is-primary" disabled={!result.trim()} onClick={() => { insertText(result.trim()); close(); }}>Add to page</button>
+                    <button type="button" className="is-primary" disabled={!result.trim()} onClick={() => { insertText(result.trim()); close(); }}>Add to {place}</button>
                 </div>
             </>}
             {message && <p className="writing-shot-message" role="status">{message}</p>}

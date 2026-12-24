@@ -917,7 +917,7 @@ a {
   .manuscript-toolbar>div[role="group"]>button[aria-pressed="true"]{background:var(--bg-panel);color:var(--text);border:0;box-shadow:0 1px 4px rgba(0,0,0,.25)}
   .manuscript-toolbar>.manuscript-add-page,.manuscript-toolbar>.manuscript-count{display:none}
 
-  .writing-toolbar{flex-wrap:nowrap!important;justify-content:flex-start!important;gap:0!important;min-height:44px;padding:2px 8px!important;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;-webkit-mask-image:linear-gradient(90deg,#000 90%,transparent);mask-image:linear-gradient(90deg,#000 90%,transparent)}
+  .writing-toolbar{flex-wrap:nowrap!important;justify-content:flex-start!important;gap:0!important;min-height:44px;padding:2px 8px!important;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}
   .writing-toolbar::-webkit-scrollbar{display:none}
   .writing-toolbar>*{flex-shrink:0}
   .writing-toolbar>:last-child{padding-right:28px}

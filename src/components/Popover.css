@@ -1,0 +1,75 @@
+/* One look for every dropdown, menu and chooser. */
+.pop { position: fixed; z-index: 100000; max-width: calc(100vw - 16px); max-height: min(380px, calc(100dvh - 24px)); display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--bg-elevated, var(--bg-panel)); color: var(--text); box-shadow: 0 14px 44px rgba(6, 9, 16, .42); font-size: 15px; line-height: 1.4; font-weight: 400; text-align: left; letter-spacing: normal; text-transform: none; animation: pop-in .13s ease-out; }
+[data-theme="light"] .pop { box-shadow: 0 12px 36px rgba(40, 32, 66, .18); }
+.pop :is(button, input):focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.pop-shade { position: fixed; inset: 0; z-index: 99999; background: rgba(6, 9, 16, .5); animation: pop-fade .15s; }
+.pop[data-sheet] { inset: auto 0 0 0; width: 100%; max-width: none; max-height: 72dvh; border-width: 1px 0 0; border-radius: 20px 20px 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); animation: pop-up .2s ease-out; }
+.pop[data-sheet]::before { content: ""; flex-shrink: 0; width: 38px; height: 4px; margin: 10px auto 4px; border-radius: 2px; background: var(--border-strong); }
+@keyframes pop-in { from { opacity: 0; transform: translateY(-4px) scale(.985); } }
+@keyframes pop-fade { from { opacity: 0; } }
+@keyframes pop-up { from { transform: translateY(100%); } }
+@media (prefers-reduced-motion: reduce) { .pop, .pop-shade { animation: none; } }
+
+/* The closed field. Doubled class names win over the page's own button rules. */
+.field-trigger.field-trigger { width: 100%; min-width: 0; min-height: 44px; display: inline-flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0; padding: 0 12px 0 14px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--input-bg); color: var(--text); font: inherit; font-size: 15px; font-weight: 400; letter-spacing: normal; text-align: left; text-transform: none; cursor: pointer; transition: border-color .15s, background .15s; }
+.field-trigger.field-trigger:hover:not(:disabled) { border-color: var(--primary); }
+.field-trigger.field-trigger[aria-expanded="true"] { border-color: var(--primary); box-shadow: 0 0 0 3px var(--accent-soft); }
+.field-trigger.field-trigger:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.field-trigger.field-trigger:disabled { opacity: .5; cursor: not-allowed; }
+.field-trigger > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.field-trigger > span[data-empty] { color: var(--text-muted); }
+.field-trigger > svg { flex-shrink: 0; color: var(--text-muted); transition: transform .15s; }
+.field-trigger[aria-expanded="true"] > .field-chevron { transform: rotate(180deg); }
+.field-trigger.field-trigger.is-small { width: auto; max-width: 180px; min-height: 34px; padding: 0 8px 0 11px; border-radius: 9px; font-size: 13.5px; }
+
+.pick-search { flex-shrink: 0; display: flex; align-items: center; gap: 10px; margin: 8px 8px 2px; padding: 0 12px; border-radius: 10px; background: var(--input-bg); color: var(--text-muted); }
+.pop .pick-search input { flex: 1; min-width: 0; width: auto; min-height: 40px; margin: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 16px; outline: none; box-shadow: none; }
+.pick-search:focus-within { box-shadow: 0 0 0 2px var(--primary); }
+.pick-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px; outline: none; }
+.pick-option { display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 8px 12px; border-radius: 9px; cursor: pointer; }
+.pop[data-sheet] .pick-option { min-height: 50px; font-size: 16px; }
+.pick-option > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pick-option small { display: block; font-size: 13px; color: var(--text-muted); }
+.pick-option > svg { flex-shrink: 0; color: var(--primary); }
+.pick-option[data-active] { background: var(--accent-soft); }
+.pick-option[aria-selected="true"] { color: var(--primary); font-weight: 600; }
+.pick-option[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+.pick-none { padding: 18px 12px; text-align: center; color: var(--text-muted); font-size: 14px; }
+
+.calendar-pop { width: 308px; padding: 12px; }
+.pop[data-sheet].calendar-pop { padding: 0 16px calc(16px + env(safe-area-inset-bottom, 0px)); }
+.calendar-pop header { display: flex; align-items: center; justify-content: space-between; padding-bottom: 8px; }
+.calendar-pop header strong { font-size: 15px; font-weight: 600; }
+.calendar-pop button { min-width: 0; min-height: 0; margin: 0; border: 0; color: var(--text); background: none; font: inherit; }
+.calendar-pop header button { display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border-radius: 50%; color: var(--text-muted); }
+.calendar-pop button:hover:not(:disabled) { background: var(--accent-soft); }
+.calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.calendar-grid > span { padding: 4px 0 6px; text-align: center; font-size: 12px; color: var(--text-muted); }
+.calendar-pop .calendar-grid button { height: 38px; padding: 0; border-radius: 10px; font-size: 14px; }
+.pop[data-sheet] .calendar-grid button { height: 46px !important; font-size: 16px !important; }
+.calendar-pop .calendar-grid button[data-outside] { color: var(--text-dim); }
+.calendar-pop .calendar-grid button[aria-current="date"] { box-shadow: inset 0 0 0 1.5px var(--primary); }
+.calendar-pop .calendar-grid button[aria-pressed="true"] { background: var(--primary); color: var(--on-primary); font-weight: 700; }
+.calendar-pop button:disabled { opacity: .3; cursor: not-allowed; }
+.calendar-pop footer { display: flex; justify-content: space-between; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.calendar-pop footer button { min-height: 36px; padding: 0 12px; border-radius: 8px; color: var(--primary); font-size: 14px; font-weight: 600; }
+
+/* Times can be typed; the clock opens a list. */
+.time-field { position: relative; display: inline-flex; align-items: center; min-width: 0; }
+.time-field > input { flex: 1; min-width: 0; padding-right: 36px !important; }
+.time-field > input::-webkit-calendar-picker-indicator { display: none; }
+.time-field > button.time-open { position: absolute; right: 4px; top: 50%; display: grid; place-items: center; width: 30px; min-width: 0; height: 30px; min-height: 0; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--text-muted); transform: translateY(-50%); }
+.time-field > button.time-open:is(:hover, [aria-expanded="true"]) { background: var(--accent-soft); color: var(--primary); }
+.time-field > button.time-open:focus-visible { outline: 2px solid var(--primary); }
+
+/* Menus that already had their own markup share the same surface. */
+:is(.workspace-more-menu, .ai-project-selector-dropdown, .chat-menu, .chat-commands, .project-menu) { border: 1px solid var(--border-strong) !important; border-radius: 14px !important; background: var(--bg-elevated, var(--bg-panel)) !important; box-shadow: 0 14px 44px rgba(6, 9, 16, .42) !important; }
+[data-theme="light"] :is(.workspace-more-menu, .ai-project-selector-dropdown, .chat-menu, .chat-commands, .project-menu) { box-shadow: 0 12px 36px rgba(40, 32, 66, .18) !important; }
+.project-menu { position: absolute; top: calc(100% + 8px); right: 0; z-index: 100; width: 240px; max-width: calc(100vw - 32px); max-height: min(300px, 60vh); overflow-y: auto; padding: 6px; animation: pop-in .13s ease-out; }
+.project-menu p { padding: 8px 12px 6px; font-size: 13px; font-weight: 600; color: var(--text-muted); }
+.project-menu button { width: 100%; min-height: 42px; display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 9px; font-size: 14.5px; color: var(--text); text-align: left; overflow-wrap: anywhere; }
+.project-menu button:hover, .project-menu button:focus-visible { background: var(--accent-soft); }
+.project-menu button[data-current] { color: var(--primary); font-weight: 600; }
+.project-menu svg { flex-shrink: 0; color: var(--text-muted); }
+.highlight-pop { flex-direction: row; align-items: center; gap: 8px; padding: 10px; }
+.highlight-pop .highlight-swatch { width: 28px; height: 28px; }

@@ -5,6 +5,8 @@ import { AlertCircle, Check, CheckCheck, CheckSquare, ChevronDown, Clock, Copy, 
 import type { Message } from '../../services/chatService';
 import { useChats, type PendingMessage } from '../../store/useChats';
 import { chatTime, clockLabel, durationLabel, formatMessage, messageMeta, type MessageMeta } from '../../lib/chatFormat';
+import { draftPlainText } from '../../lib/chatWriting';
+import RichMessage from './RichMessage';
 import { loadChatFile } from './chatFiles';
 
 const failed = (cause: unknown) => { toast.error(cause instanceof Error ? cause.message : 'Something went wrong. Try again.'); };
@@ -110,7 +112,7 @@ function Body({ type, content, meta, preview }: { type: string; content: string;
     if (type === 'image') return <Photo url={content} preview={preview} name={meta.fileName || ''} />;
     if (type === 'file' && meta.voiceSeconds !== undefined) return <Voice url={content} preview={preview} seconds={meta.voiceSeconds} />;
     if (type === 'file') return <Document url={content} name={meta.fileName || 'Document'} />;
-    return <>{(meta.shareId || meta.projectId || meta.canvasId) && <ProjectCard meta={meta} />}{meta.highlightText && <blockquote>{meta.highlightText}</blockquote>}<p className="chat-text"><MessageText text={content} /></p></>;
+    return <>{(meta.shareId || meta.projectId || meta.canvasId) && <ProjectCard meta={meta} />}{meta.highlightText && <blockquote>{meta.highlightText}</blockquote>}{meta.markdown ? <RichMessage value={content} /> : <p className="chat-text"><MessageText text={content} /></p>}</>;
 }
 
 type Props = {
@@ -140,7 +142,7 @@ export const ChatMessage = memo(function ChatMessage({ message, mine, first, sen
             <button type="button" className="chat-more" aria-label="Message options" aria-haspopup="menu" aria-expanded={!!menu} onClick={toggle}><ChevronDown size={18} /></button>
             {menu && <div className="chat-menu" role="menu" data-place={menu}>
                 <button type="button" role="menuitem" onClick={act(() => onReply(message))}><Reply size={17} />Reply</button>
-                {isText && <button type="button" role="menuitem" onClick={act(() => { void navigator.clipboard.writeText(message.content).then(() => toast.success('Copied')).catch(() => toast.error('Could not copy.')); })}><Copy size={17} />Copy</button>}
+                {isText && <button type="button" role="menuitem" onClick={act(() => { void navigator.clipboard.writeText(meta.markdown ? draftPlainText(message.content) : message.content).then(() => toast.success('Copied')).catch(() => toast.error('Could not copy.')); })}><Copy size={17} />Copy</button>}
                 {isText && hasProject && <><button type="button" role="menuitem" onClick={act(() => onTask(message))}><CheckSquare size={17} />Add to tasks</button>
                     <button type="button" role="menuitem" onClick={act(() => onWriting(message))}><FileText size={17} />Add to writing</button></>}
                 {mine && <button type="button" role="menuitem" className="chat-danger" onClick={act(() => onDelete(message))}><Trash2 size={17} />Delete</button>}
@@ -153,7 +155,7 @@ export function PendingBubble({ item, chatId }: { item: PendingMessage; chatId: 
     const { retry, discard } = useChats.getState();
     return <div className="chat-line" data-mine data-first>
         <div className="chat-bubble" data-media={item.type === 'image' || undefined} data-failed={!!item.failed || undefined}>
-            <Body type={item.type} content={item.content} preview={item.previewUrl} meta={{ fileName: item.options.fileName, voiceSeconds: item.options.voiceSeconds, shareId: item.options.shareId, canvasName: item.options.canvasName }} />
+            <Body type={item.type} content={item.content} preview={item.previewUrl} meta={{ fileName: item.options.fileName, voiceSeconds: item.options.voiceSeconds, shareId: item.options.shareId, canvasName: item.options.canvasName, markdown: item.options.markdown }} />
             <span className="chat-stamp"><time>{clockLabel(item.createdAt)}</time>{item.failed ? <AlertCircle size={15} /> : <Clock size={14} aria-label="Sending" />}</span>
         </div>
         {item.failed && <p className="chat-failed" role="alert">{item.failed} <button type="button" onClick={() => retry(chatId, item.tempId)}>Try again</button><button type="button" onClick={() => discard(chatId, item.tempId)}>Remove</button></p>}
