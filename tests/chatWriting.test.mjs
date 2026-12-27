@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { draftIsEmpty, draftPlainText, hasWritingFormat, messageFromDraft, messageHtml } from '../src/lib/chatWriting.ts';
 import { foldSplit, joinSplit, NEW_SPLIT, readSplit } from '../src/lib/writingSplit.ts';
 import { writeWritingBlocks } from '../src/lib/writingBranches.ts';
-import { previewText } from '../src/lib/chatFormat.ts';
+import { isWritten, previewText } from '../src/lib/chatFormat.ts';
 import { addDays, addMonths, monthGrid, parseDateKey } from '../src/lib/dateGrid.ts';
 
 const branch = writeWritingBlocks([{ nodes: [{ label: 'Launch', depth: 0 }, { label: 'Email', depth: 1 }] }]);
@@ -40,4 +40,9 @@ test('calendar dates handle month ends and leap years', () => {
     assert.equal(parseDateKey('2026-02-30'), null);
     const grid = monthGrid('2026-12-24');
     assert.equal(grid.length, 42); assert.equal(grid[0], '2026-11-29'); assert.ok(grid.includes('2026-12-31'));
+});
+test('formatting is recognised without the saved flag, and ordinary text is not', () => {
+    for (const text of ['==[pink]x== done', '## Plan', 'a **bold** word', '[site](https://a.com)', branch]) assert.equal(isWritten(null, text), true, text);
+    for (const text of ['*old bold* and _italic_', 'if (a==b && c==d)', '2 ** 3 ** 4', 'a #tag', 'see https://a.com/x']) assert.equal(isWritten(null, text), false, text);
+    assert.equal(previewText('text', 'a ==[green]b==', null), 'a b');
 });

@@ -26,6 +26,10 @@ export function messageMeta(metadata: unknown): MessageMeta {
     } catch { return {}; }
 }
 
+const WRITTEN = /(^|\n)(#{1,3} |> )\S|\*\*[^\s*][^\n]*\*\*|(^|[^\w=])==\S[^\n]*==(?![\w=])|(^|\n)```|<<<SPLIT_SECTION_START>>>|\[[^\]\n]+\]\(https?:/;
+/** Written with the writing tools. The marks themselves count too, so formatting shows even when the flag was not saved. */
+export const isWritten = (metadata: unknown, content?: string | null) => !!messageMeta(metadata).markdown || WRITTEN.test(content || '');
+
 /** SQLite returns "2026-01-02 03:04:05" in UTC without a zone; Postgres returns ISO. */
 export function chatTime(value?: string | null): number {
     if (!value) return 0;
@@ -62,7 +66,7 @@ export function previewText(type: string | null | undefined, content: string | n
     const meta = messageMeta(metadata);
     if (type === 'image') return 'Photo';
     if (type === 'file') return meta.voiceSeconds !== undefined ? `Voice message (${durationLabel(meta.voiceSeconds)})` : meta.fileName || 'Document';
-    if (meta.markdown) return writingPlainText(content || '').replace(/\s+/g, ' ').trim();
+    if (isWritten(metadata, content)) return writingPlainText(content || '').replace(/\s+/g, ' ').trim();
     return formatMessage(content || '').map(part => part.text).join('').replace(/\s+/g, ' ').trim();
 }
 
