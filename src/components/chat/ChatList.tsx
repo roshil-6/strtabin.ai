@@ -9,6 +9,7 @@ import { chatActivity, chatTitle, isPrivateChat, useChats } from '../../store/us
 import { chatService, type Chat } from '../../services/chatService';
 import { isTeamProject, listedProjects } from '../../lib/projectVisibility';
 import { listTimeLabel, messageMeta, previewText } from '../../lib/chatFormat';
+import { draftPlainText } from '../../lib/chatWriting';
 import ChatAvatar from './ChatAvatar';
 import NewChat from './NewChat';
 
@@ -22,7 +23,7 @@ function Preview({ chat }: { chat: Chat }) {
     const typing = useChats(state => state.typing[chat.id]);
     const activeId = useChats(state => state.activeId);
     if (typing) return <span className="chat-row-typing">typing…</span>;
-    if (draft?.trim() && activeId !== chat.id) return <><b className="chat-row-draft">Draft:</b> {draft}</>;
+    if (draft?.trim() && activeId !== chat.id) return <><b className="chat-row-draft">Draft:</b> {draftPlainText(draft)}</>;
     if (!chat.last_message) return <>{chat.projects?.length ? `Project: ${chat.projects[0].title}` : 'No messages yet'}</>;
     const text = previewText(chat.last_message_type, chat.last_message, chat.last_message_metadata);
     const sender = chat.type === 'group' && !isPrivateChat(chat)

@@ -152,7 +152,6 @@ export default function ChatComposer({ chatId, compact, reply, clearReply, onCom
             <i aria-hidden="true" />
             <button type="button" title="Smaller message text" aria-label="Smaller message text" disabled={textSize <= 13} onClick={() => setTextSize(textSize - 1)}><small>A−</small></button>
             <button type="button" title="Larger message text" aria-label="Larger message text" disabled={textSize >= 22} onClick={() => setTextSize(textSize + 1)}>A+</button>
-            {words > 0 && <span className="chat-words">{words} {words === 1 ? 'word' : 'words'}</span>}
         </div>}
         <div className="chat-compose-row">
             <div ref={menuRoot} className="chat-attach">
@@ -169,13 +168,14 @@ export default function ChatComposer({ chatId, compact, reply, clearReply, onCom
             <div className="chat-field" onKeyDownCapture={onKey} onFocusCapture={event => { if (event.target instanceof HTMLElement && event.target.classList.contains('rich-editor')) lastField.current = event.target; }}
                 onPasteCapture={event => { const files = [...event.clipboardData.files]; if (files.length) { event.preventDefault(); event.stopPropagation(); addFiles(files); } }}>
                 {preview ? empty ? <p className="chat-hint">Nothing to preview yet.</p> : <RichMessage value={text} /> : <>
-                    <WritingDocument value={main} onChange={setMain} inputRef={field} fontSize={Math.max(16, textSize)} readOnly={false} label="Message" placeholder={compact ? 'Message' : 'Message, or / for commands'} />
+                    <WritingDocument value={main} onChange={setMain} inputRef={field} fontSize={window.matchMedia('(pointer: fine)').matches ? textSize : Math.max(16, textSize)} readOnly={false} label="Message" placeholder={compact ? 'Message' : 'Message, or / for commands'} />
                     {split && <div className="chat-columns">{(['A', 'B'] as const).map(side => <section key={side}>
                         <input aria-label={`Column ${side} heading`} maxLength={100} value={split[`heading${side}`]} onChange={event => setSplit({ [`heading${side}`]: event.target.value.replace(/[<>]/g, '') })} />
                         <RichTextBlock label={`Column ${side}`} placeholder={`Write column ${side}…`} value={split[`content${side}`]} readOnly={false} onChange={value => setSplit({ [`content${side}`]: value })} />
                     </section>)}</div>}
                 </>}
             </div>
+            {words > 0 && <span className="chat-words">{words} {words === 1 ? 'word' : 'words'}</span>}
             <button type="button" className="chat-icon" title={tools ? 'Hide writing tools' : 'Show writing tools'} aria-label="Writing tools" aria-expanded={tools} onPointerDown={event => event.preventDefault()} onClick={toggleTools}><Type size={20} /></button>
             {!empty ? <button type="button" className="chat-send" title="Send (Ctrl+Enter)" aria-label="Send" disabled={running} onPointerDown={event => event.preventDefault()} onClick={() => void submit()}><SendHorizontal size={20} /></button>
                 : <button type="button" className="chat-send" aria-label="Record a voice message" onClick={() => void recorder.start()}><Mic size={21} /></button>}

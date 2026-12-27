@@ -13,12 +13,39 @@ export function setPreferredHighlight(color: HighlightColor) {
     try { localStorage.setItem(COLOR_KEY, color); } catch { /* only remembered for this visit */ }
 }
 
+/** The highlight around the start of the selection: a saved <mark>, or a span the browser made while editing. */
+function highlightElement(editor: HTMLElement): { element: HTMLElement; color: HighlightColor } | null {
+    const current = selectionIn(editor);
+    if (!current) return null;
+    const { range } = current;
+    let node: Node | null = range.startContainer;
+    if (!range.collapsed) {
+        // "Select all" starts at the box itself, so look at the first selected text instead.
+        const texts = document.createTreeWalker(range.commonAncestorContainer, NodeFilter.SHOW_TEXT);
+        for (let text: Node | null = texts.currentNode.nodeType === 3 ? texts.currentNode : texts.nextNode(); text; text = texts.nextNode()) {
+            if (!text.textContent || !range.intersectsNode(text) || (text === range.startContainer && range.startOffset >= text.textContent.length)) continue;
+            node = text;
+            break;
+        }
+    }
+    for (; node && node !== editor; node = node.parentNode) {
+        if (!(node instanceof HTMLElement)) continue;
+        if (node.nodeName === 'MARK') { const saved = node.getAttribute('data-color'); return { element: node, color: isHighlightColor(saved) ? saved : 'yellow' }; }
+        const color = node.nodeName === 'SPAN' ? highlightColorFromCss(node.style.backgroundColor) : null;
+        if (color) return { element: node, color };
+    }
+    return null;
+}
+
+const compact = (value: string) => value.replace(/\s/g, '');
 /** Highlight colour at the caret or selection, or null when the text is not highlighted. */
 export function highlightAt(editor: HTMLElement): HighlightColor | null {
     if (!selectionIn(editor)) return null;
-    const mark = closestInEditor(editor, ['MARK']);
-    if (mark) { const color = mark.getAttribute('data-color'); return isHighlightColor(color) ? color : 'yellow'; }
-    return highlightColorFromCss(String(document.queryCommandValue('hiliteColor') || ''));
+    const around = highlightElement(editor);
+    if (around) return around.color;
+    // Turned on at the caret, before anything has been typed. Browsers name this value differently.
+    const typing = compact(String(document.queryCommandValue('backColor') || document.queryCommandValue('hiliteColor') || ''));
+    return (Object.keys(HIGHLIGHT_COLORS) as HighlightColor[]).find(name => compact(HIGHLIGHT_COLORS[name].editor) === typing) || null;
 }
 
 const ZERO_WIDTH = new RegExp(String.fromCharCode(8203), 'g');
@@ -44,11 +71,62 @@ export function closestInEditor(editor: HTMLElement, tags: string[]): HTMLElemen
 
 const notifyInput = (editor: HTMLElement) => editor.dispatchEvent(new Event('input', { bubbles: true }));
 
-function unwrap(element: HTMLElement) {
+/** Replace an element without losing the writer's selection. With no replacement, its contents stay in its place. */
+function replaceKeepingSelection(element: HTMLElement, replacement?: HTMLElement) {
     const parent = element.parentNode;
     if (!parent) return;
-    while (element.firstChild) parent.insertBefore(element.firstChild, element);
-    parent.removeChild(element);
+    const selection = window.getSelection();
+    const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+    const index = Array.from(parent.childNodes).indexOf(element), size = element.childNodes.length;
+    const moved = (node: Node, offset: number): [Node, number] => node === element ? replacement ? [replacement, offset] : [parent, index + offset]
+        : node === parent && !replacement && offset > index ? [parent, offset + size - 1] : [node, offset];
+    const start = range && moved(range.startContainer, range.startOffset), end = range && moved(range.endContainer, range.endOffset);
+    if (replacement) { replacement.append(...Array.from(element.childNodes)); parent.replaceChild(replacement, element); }
+    else { while (element.firstChild) parent.insertBefore(element.firstChild, element); parent.removeChild(element); }
+    if (!selection || !start || !end || !start[0].isConnected || !end[0].isConnected) return;
+    selection.setBaseAndExtent(start[0], start[1], end[0], end[1]);
+}
+const unwrap = (element: HTMLElement) => replaceKeepingSelection(element);
+
+function highlightSpan(color: HighlightColor) {
+    const span = document.createElement('span');
+    span.style.backgroundColor = HIGHLIGHT_COLORS[color].editor;
+    return span;
+}
+
+function applyHighlight(editor: HTMLElement, color: HighlightColor | 'none') {
+    const selection = window.getSelection()!;
+    // The same colour again (or "none") removes the highlight; another colour recolours it.
+    const remove = color === 'none' || highlightAt(editor) === color;
+    const css = remove ? 'transparent' : HIGHLIGHT_COLORS[color as HighlightColor].editor;
+    if (selection.isCollapsed) {
+        const around = highlightElement(editor);
+        if (around && !remove) { replaceKeepingSelection(around.element, highlightSpan(color as HighlightColor)); notifyInput(editor); return; }
+        if (around) {
+            const rest = document.createRange();
+            rest.setStart(selection.anchorNode!, selection.anchorOffset);
+            rest.setEnd(around.element, around.element.childNodes.length);
+            if (rest.toString().replace(ZERO_WIDTH, '')) { unwrap(around.element); notifyInput(editor); return; }
+            // At its end: keep the highlight and carry on typing in plain text.
+            const after = document.createTextNode(String.fromCharCode(8203));
+            around.element.after(after);
+            selection.collapse(after, 1);
+            return;
+        }
+        const node = selection.anchorNode, at = selection.anchorOffset;
+        const inWord = node?.nodeType === 3 && /[\p{L}\p{N}]$/u.test(node.textContent!.slice(0, at)) && /^[\p{L}\p{N}]/u.test(node.textContent!.slice(at));
+        // Inside a word it colours that word; anywhere else it colours what is typed next.
+        if (inWord && !remove) selectWordIfCollapsed(selection);
+        exec('hiliteColor', css);
+        return;
+    }
+    // The browser can split and recolour its own spans, but not saved marks.
+    const range = selection.getRangeAt(0);
+    for (const mark of Array.from(editor.querySelectorAll('mark'))) {
+        const saved = mark.getAttribute('data-color');
+        if (range.intersectsNode(mark)) replaceKeepingSelection(mark, highlightSpan(isHighlightColor(saved) ? saved : 'yellow'));
+    }
+    exec('hiliteColor', css);
 }
 
 function ensureSelection(editor: HTMLElement) {
@@ -69,6 +147,8 @@ function selectWordIfCollapsed(selection: Selection) {
     if (!modify) return;
     modify.call(selection, 'move', 'backward', 'word');
     modify.call(selection, 'extend', 'forward', 'word');
+    // Windows counts the space after a word as part of it.
+    while (/\s$/.test(selection.toString())) { const length = selection.toString().length; modify.call(selection, 'extend', 'backward', 'character'); if (selection.toString().length >= length) break; }
 }
 
 const escapeHtml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -77,6 +157,7 @@ const escapeHtml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g,
 export function applyRichFormat(editor: HTMLElement, format: RichFormat, color: HighlightColor | 'none' = preferredHighlight()) {
     if (editor.getAttribute('contenteditable') !== 'true') return;
     ensureSelection(editor);
+    if (document.activeElement !== editor) editor.focus();
     exec('styleWithCSS', 'false');
     switch (format) {
         case 'bold': exec('bold'); break;
@@ -94,24 +175,7 @@ export function applyRichFormat(editor: HTMLElement, format: RichFormat, color: 
             if (quote) { unwrap(quote); notifyInput(editor); } else exec('formatBlock', '<blockquote>');
             break;
         }
-        case 'highlight': {
-            const current = highlightAt(editor);
-            // The same colour again (or "none") removes the highlight; another colour recolours it.
-            const remove = color === 'none' || current === color;
-            const mark = closestInEditor(editor, ['MARK']);
-            if (mark) {
-                if (remove) unwrap(mark);
-                else if (color === 'yellow') mark.removeAttribute('data-color');
-                else mark.setAttribute('data-color', color);
-                notifyInput(editor);
-                break;
-            }
-            const selection = window.getSelection()!;
-            selectWordIfCollapsed(selection);
-            if (selection.isCollapsed) break;
-            exec('hiliteColor', remove ? 'transparent' : HIGHLIGHT_COLORS[color as HighlightColor].editor);
-            break;
-        }
+        case 'highlight': applyHighlight(editor, color); break;
         case 'code': {
             const code = closestInEditor(editor, ['CODE']);
             if (code) { unwrap(code); notifyInput(editor); break; }
@@ -137,7 +201,9 @@ export function applyRichFormat(editor: HTMLElement, format: RichFormat, color: 
             const selection = window.getSelection()!;
             const saved = selection.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
             void useModalStore.getState().prompt('Link address', 'https://').then(entered => {
-                const url = entered?.trim() || '';
+                const typed = entered?.trim() || '';
+                // "example.com" is enough.
+                const url = /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(typed) ? `https://${typed}` : typed;
                 if (!/^(https?:\/\/|mailto:)\S+$/i.test(url) || !editor.isConnected) return;
                 editor.focus();
                 if (saved) { selection.removeAllRanges(); selection.addRange(saved); }

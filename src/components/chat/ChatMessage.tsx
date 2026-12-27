@@ -4,7 +4,7 @@ import toast from 'react-hot-toast';
 import { AlertCircle, Check, CheckCheck, CheckSquare, ChevronDown, Clock, Copy, Download, FileText, FolderOpen, Loader2, Pause, Play, Reply, Trash2 } from 'lucide-react';
 import type { Message } from '../../services/chatService';
 import { useChats, type PendingMessage } from '../../store/useChats';
-import { chatTime, clockLabel, durationLabel, formatMessage, messageMeta, type MessageMeta } from '../../lib/chatFormat';
+import { chatTime, clockLabel, durationLabel, formatMessage, isWritten, messageMeta, type MessageMeta } from '../../lib/chatFormat';
 import { draftPlainText } from '../../lib/chatWriting';
 import RichMessage from './RichMessage';
 import { loadChatFile } from './chatFiles';
@@ -112,15 +112,15 @@ function Body({ type, content, meta, preview }: { type: string; content: string;
     if (type === 'image') return <Photo url={content} preview={preview} name={meta.fileName || ''} />;
     if (type === 'file' && meta.voiceSeconds !== undefined) return <Voice url={content} preview={preview} seconds={meta.voiceSeconds} />;
     if (type === 'file') return <Document url={content} name={meta.fileName || 'Document'} />;
-    return <>{(meta.shareId || meta.projectId || meta.canvasId) && <ProjectCard meta={meta} />}{meta.highlightText && <blockquote>{meta.highlightText}</blockquote>}{meta.markdown ? <RichMessage value={content} /> : <p className="chat-text"><MessageText text={content} /></p>}</>;
+    return <>{(meta.shareId || meta.projectId || meta.canvasId) && <ProjectCard meta={meta} />}{meta.highlightText && <blockquote>{meta.highlightText}</blockquote>}{isWritten(meta, content) ? <RichMessage value={content} /> : <p className="chat-text"><MessageText text={content} /></p>}</>;
 }
 
 type Props = {
-    message: Message; mine: boolean; first: boolean; sender?: string; read: boolean; quoted?: { sender: string; text: string } | null; hasProject: boolean;
+    message: Message; mine: boolean; first: boolean; sender?: string; read: boolean; fresh?: boolean; quoted?: { sender: string; text: string } | null; hasProject: boolean;
     onReply: (message: Message) => void; onTask: (message: Message) => void; onWriting: (message: Message) => void; onDelete: (message: Message) => void; onJump: (id: number) => void;
 };
 
-export const ChatMessage = memo(function ChatMessage({ message, mine, first, sender, read, quoted, hasProject, onReply, onTask, onWriting, onDelete, onJump }: Props) {
+export const ChatMessage = memo(function ChatMessage({ message, mine, first, sender, read, fresh, quoted, hasProject, onReply, onTask, onWriting, onDelete, onJump }: Props) {
     const [menu, setMenu] = useState<'below' | 'above' | null>(null);
     const root = useRef<HTMLDivElement>(null);
     const meta = messageMeta(message.metadata);
@@ -131,9 +131,14 @@ export const ChatMessage = memo(function ChatMessage({ message, mine, first, sen
         return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', close); };
     }, [menu]);
     const act = (work: () => void) => () => { setMenu(null); work(); };
-    const toggle = () => setMenu(value => value ? null : (root.current?.getBoundingClientRect().bottom || 0) > window.innerHeight - 300 ? 'above' : 'below');
+    const toggle = () => {
+        // The floating message box covers the bottom of the thread, so menus near it open upwards.
+        const floor = root.current?.closest('.chat-thread')?.querySelector('.chat-composer')?.getBoundingClientRect().top ?? window.innerHeight;
+        const above = (root.current?.getBoundingClientRect().bottom || 0) > floor - 250;
+        setMenu(value => value ? null : above ? 'above' : 'below');
+    };
     const isText = message.type === 'text';
-    return <div ref={root} id={`chat-message-${message.id}`} className="chat-line" data-mine={mine || undefined} data-first={first || undefined}>
+    return <div ref={root} id={`chat-message-${message.id}`} className="chat-line" data-mine={mine || undefined} data-first={first || undefined} data-new={fresh || undefined}>
         <div className="chat-bubble" data-media={message.type === 'image' || undefined} onContextMenu={event => { if (!window.getSelection()?.toString() && !(event.target as Element).closest('a')) { event.preventDefault(); toggle(); } }}>
             {first && sender && <span className="chat-sender">{sender}</span>}
             {quoted && <button type="button" className="chat-quote" onClick={() => onJump(meta.replyToId || message.reply_to_id || 0)}><b>{quoted.sender}</b><span>{quoted.text}</span></button>}
@@ -142,7 +147,7 @@ export const ChatMessage = memo(function ChatMessage({ message, mine, first, sen
             <button type="button" className="chat-more" aria-label="Message options" aria-haspopup="menu" aria-expanded={!!menu} onClick={toggle}><ChevronDown size={18} /></button>
             {menu && <div className="chat-menu" role="menu" data-place={menu}>
                 <button type="button" role="menuitem" onClick={act(() => onReply(message))}><Reply size={17} />Reply</button>
-                {isText && <button type="button" role="menuitem" onClick={act(() => { void navigator.clipboard.writeText(meta.markdown ? draftPlainText(message.content) : message.content).then(() => toast.success('Copied')).catch(() => toast.error('Could not copy.')); })}><Copy size={17} />Copy</button>}
+                {isText && <button type="button" role="menuitem" onClick={act(() => { void navigator.clipboard.writeText(isWritten(meta, message.content) ? draftPlainText(message.content) : message.content).then(() => toast.success('Copied')).catch(() => toast.error('Could not copy.')); })}><Copy size={17} />Copy</button>}
                 {isText && hasProject && <><button type="button" role="menuitem" onClick={act(() => onTask(message))}><CheckSquare size={17} />Add to tasks</button>
                     <button type="button" role="menuitem" onClick={act(() => onWriting(message))}><FileText size={17} />Add to writing</button></>}
                 {mine && <button type="button" role="menuitem" className="chat-danger" onClick={act(() => onDelete(message))}><Trash2 size={17} />Delete</button>}
@@ -151,9 +156,9 @@ export const ChatMessage = memo(function ChatMessage({ message, mine, first, sen
     </div>;
 });
 
-export function PendingBubble({ item, chatId }: { item: PendingMessage; chatId: number }) {
+export function PendingBubble({ item, chatId, first }: { item: PendingMessage; chatId: number; first: boolean }) {
     const { retry, discard } = useChats.getState();
-    return <div className="chat-line" data-mine data-first>
+    return <div className="chat-line" data-mine data-first={first || undefined} data-new>
         <div className="chat-bubble" data-media={item.type === 'image' || undefined} data-failed={!!item.failed || undefined}>
             <Body type={item.type} content={item.content} preview={item.previewUrl} meta={{ fileName: item.options.fileName, voiceSeconds: item.options.voiceSeconds, shareId: item.options.shareId, canvasName: item.options.canvasName, markdown: item.options.markdown }} />
             <span className="chat-stamp"><time>{clockLabel(item.createdAt)}</time>{item.failed ? <AlertCircle size={15} /> : <Clock size={14} aria-label="Sending" />}</span>
