@@ -5,7 +5,7 @@ import toast from 'react-hot-toast';
 import { Mic, Paperclip, Image as ImageIcon, Plus, Search, X } from 'lucide-react';
 import useStore from '../../store/useStore';
 import useModalStore from '../../store/useModalStore';
-import { chatActivity, chatTitle, isPrivateChat, useChats } from '../../store/useChats';
+import { chatActivity, chatTitle, isPrivateChat, useChats, personName } from '../../store/useChats';
 import { chatService, type Chat } from '../../services/chatService';
 import { isTeamProject, listedProjects } from '../../lib/projectVisibility';
 import { listTimeLabel, messageMeta, previewText } from '../../lib/chatFormat';
@@ -35,7 +35,7 @@ function Preview({ chat }: { chat: Chat }) {
 export default function ChatList({ activeId }: { activeId: number | null }) {
     const navigate = useNavigate();
     const { isSignedIn } = useAuth();
-    const { chats, status, error, reload, invitations } = useChats();
+    const { chats, status, error, reload, invitations, myself } = useChats();
     const canvases = useStore(state => state.canvases);
     const [query, setQuery] = useState('');
     const [filter, setFilter] = useState<Filter>('all');
@@ -89,6 +89,7 @@ export default function ChatList({ activeId }: { activeId: number | null }) {
     return <section className="chat-list" aria-label="Chats">
         <header className="chat-list-head">
             <h1>Chats</h1>
+            {isSignedIn && myself && <button type="button" className="chat-me" aria-label="Your profile" title="Your profile" onClick={() => useChats.getState().setEditingProfile(true)}><ChatAvatar photo={myself.avatar_url} name={personName(myself)} size={34} /></button>}
             <button type="button" className="chat-icon" aria-label="New chat" title="New chat" onClick={() => isSignedIn ? setCreating(true) : void guestProject()}><Plus size={22} /></button>
         </header>
         <label className="chat-search"><Search size={17} aria-hidden="true" /><input type="search" value={query} placeholder="Search chats and projects" aria-label="Search chats and projects" onChange={event => setQuery(event.target.value)} />
@@ -108,7 +109,7 @@ export default function ChatList({ activeId }: { activeId: number | null }) {
             {isSignedIn && status === 'loading' && !chats.length && Array.from({ length: 5 }, (_, index) => <div key={index} className="chat-row chat-row-skeleton" aria-hidden="true"><i /><span><i /><i /></span></div>)}
             {rows.map(({ key, name, time, chat, projectId }) => <button key={key} type="button" className="chat-row" aria-current={chat && chat.id === activeId ? 'page' : undefined} disabled={!!projectId && opening === projectId}
                 onClick={() => chat ? navigate(`/chats/${chat.id}`) : void openProject(projectId!, name)}>
-                <ChatAvatar name={name} kind={!chat ? 'project' : chat.type === 'direct' ? 'person' : !isPrivateChat(chat) ? 'group' : chat.projects?.length ? 'project' : 'section'} />
+                <ChatAvatar photo={chat?.otherUser?.avatar_url} name={name} kind={!chat ? 'project' : chat.type === 'direct' ? 'person' : !isPrivateChat(chat) ? 'group' : chat.projects?.length ? 'project' : 'section'} />
                 <span className="chat-row-body">
                     <span className="chat-row-top"><strong>{name}</strong><time data-unread={!!chat?.unread || undefined}>{listTimeLabel(time)}</time></span>
                     <span className="chat-row-text"><span>{chat ? <Preview chat={chat} /> : 'Project'}</span>{!!chat?.unread && <b className="chat-unread" aria-label={`${chat.unread} unread`}>{chat.unread > 99 ? '99+' : chat.unread}</b>}</span>

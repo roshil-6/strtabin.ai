@@ -18,7 +18,7 @@ db.prepare("INSERT INTO billing_subscriptions (user_id,mode,paid_until) VALUES (
 
 const routes = new Map();
 const app = { locals: {} };
-for (const method of ['get', 'post', 'patch', 'delete']) app[method] = (path, ...handlers) => routes.set(`${method} ${path}`, handlers.at(-1));
+for (const method of ['get', 'post', 'put', 'patch', 'delete']) app[method] = (path, ...handlers) => routes.set(`${method} ${path}`, handlers.at(-1));
 registerWorkspaceRoutes(app, {});
 async function call(key, { userId = 1, params = {}, body = {}, query = {} } = {}) {
     let status = 200, payload;

@@ -54,7 +54,7 @@ export default function NewChat({ close }: { close: () => void }) {
                 <button type="button" className="chat-row chat-row-small" onClick={() => go('group')}><span className="chat-avatar" data-tone="action"><Users size={20} /></span><span className="chat-row-body"><strong>New group</strong><span className="chat-row-text">Chat and share projects with others</span></span></button>
                 <h2 className="chat-section-label">People you know</h2>
                 {contacts.map(person => <button key={person.id} type="button" className="chat-row chat-row-small" disabled={busy} onClick={() => void run(async token => open((await chatService.createDirectChat(person.id, token)).chat))}>
-                    <ChatAvatar name={personName(person)} size={42} /><span className="chat-row-body"><strong>{personName(person)}</strong></span></button>)}
+                    <ChatAvatar photo={person.avatar_url} name={personName(person)} size={42} /><span className="chat-row-body"><strong>{personName(person)}</strong></span></button>)}
                 {!contacts.length && <p className="chat-empty">People appear here once you share a group with them.</p>}
             </>}
             {(step === 'section' || step === 'group') && <form className="chat-form" onSubmit={event => { event.preventDefault(); void create(); }}>

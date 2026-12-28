@@ -1,0 +1,12 @@
+.profile-loading { padding: 32px 26px; color: var(--text-muted); font-size: 15px; }
+.profile-photo { display: flex; align-items: center; gap: 20px; }
+.profile-photo > div { display: flex; flex-direction: column; align-items: flex-start; }
+.profile-photo-pick { position: relative; flex-shrink: 0; border-radius: 50%; }
+.profile-photo-pick > i { position: absolute; right: 0; bottom: 0; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 3px solid var(--bg-panel); background: var(--primary); color: var(--on-primary); }
+.profile-form.dialog-form label { font-size: 14px; }
+.profile-form textarea { resize: vertical; }
+.profile-label { display: flex; justify-content: space-between; }
+.profile-label small { font-size: 13px; }
+.profile-form footer { flex-wrap: wrap; }
+.dialog-form.profile-form footer .profile-account { margin-right: auto; border-color: transparent; background: none; }
+@media (max-width: 480px) { .dialog-form.profile-form footer .profile-account { order: 1; width: 100%; } .profile-form footer > :not(.profile-account) { flex: 1; } }

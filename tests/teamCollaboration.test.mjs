@@ -34,7 +34,7 @@ test('simultaneous report appends preserve both reports and existing project con
 import { registerWorkspaceRoutes } from '../routes/workspaces.js';
 const routes=new Map();
 const app={locals:{}};
-for(const method of ['get','post','patch','delete'])app[method]=(path,...handlers)=>routes.set(`${method} ${path}`,handlers.at(-1));
+for(const method of ['get','post','put','patch','delete'])app[method]=(path,...handlers)=>routes.set(`${method} ${path}`,handlers.at(-1));
 registerWorkspaceRoutes(app,{});
 async function callRoute(key,{userId=1,params={},body={},query={}}={}){
  let status=200,payload;

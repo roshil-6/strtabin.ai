@@ -17,11 +17,23 @@ CREATE TABLE IF NOT EXISTS profiles (
     user_id BIGINT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
     bio TEXT,
     avatar_url TEXT,
+    display_name TEXT,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_profiles_user ON profiles(user_id);
+
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS display_name TEXT;
+
+-- Profile photos: small square pictures kept in the database, so a redeploy never loses them
+CREATE TABLE IF NOT EXISTS profile_photos (
+    user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    photo_key TEXT UNIQUE NOT NULL,
+    mime TEXT NOT NULL,
+    data TEXT NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
 
 CREATE TABLE IF NOT EXISTS workspaces (
     id BIGSERIAL PRIMARY KEY,

@@ -60,8 +60,8 @@ export default function ChatInfo({ chat, close, addProject }: { chat: Chat; clos
     };
     const others = contacts.filter(person => !chat.participants?.some(item => item.id === person.id));
     return <Dialog title={group ? 'Chat info' : 'Contact info'} close={close} busy={busy}><div className="chat-info">
-        <div className="chat-info-top"><ChatAvatar name={chatTitle(chat)} kind={!group ? 'person' : alone ? 'section' : 'group'} size={84} /><strong>{chatTitle(chat)}</strong>
-            <span>{alone ? 'Only you can see this chat' : group ? `${chat.participants?.length} ${last ? 'person' : 'people'}` : chat.otherUser?.email}</span></div>
+        <div className="chat-info-top"><ChatAvatar photo={chat.otherUser?.avatar_url} name={chatTitle(chat)} kind={!group ? 'person' : alone ? 'section' : 'group'} size={84} /><strong>{chatTitle(chat)}</strong>
+            <span>{alone ? 'Only you can see this chat' : group ? `${chat.participants?.length} ${last ? 'person' : 'people'}` : chat.otherUser?.email}</span>{!group && chat.otherUser?.bio && <p className="chat-bio">{chat.otherUser.bio}</p>}</div>
         {group && <form className="chat-inline-form" onSubmit={event => { event.preventDefault(); void run(async token => update((await chatService.renameChat(chat.id, name.trim(), token)).chat)); }}>
             <label>Name<input required maxLength={100} value={name} onChange={event => setName(event.target.value)} /></label>
             <button className="chat-text-button" disabled={busy || !name.trim() || name.trim() === chat.name}><Pencil size={15} />Rename</button>
@@ -76,7 +76,7 @@ export default function ChatInfo({ chat, close, addProject }: { chat: Chat; clos
             {(chat.participants || []).map(person => {
                 const admin = !alone && !!people?.admins.includes(person.id), owner = !alone && person.id === people?.ownerId;
                 const manage = people?.admin && !owner && person.id !== me;
-                return <div key={person.id} className="chat-row chat-row-small"><ChatAvatar name={personName(person)} size={38} /><span className="chat-row-body"><strong>{person.id === me ? 'You' : personName(person)}</strong></span>
+                return <div key={person.id} className="chat-row chat-row-small"><ChatAvatar photo={person.avatar_url} name={personName(person)} size={38} /><span className="chat-row-body"><strong>{person.id === me ? 'You' : personName(person)}</strong>{person.bio && <span className="chat-row-text">{person.bio}</span>}</span>
                     {admin && <span className="chat-role">Admin</span>}
                     {manage && <span className="chat-person-actions">
                         <button type="button" className="chat-icon" title={admin ? 'Remove as admin' : 'Make admin'} aria-label={`${admin ? 'Remove as admin' : 'Make admin'}: ${personName(person)}`} disabled={busy} onClick={() => void run(async token => { await chatService.setAdmin(chat.id, person.id, !admin, token); await loadPeople(); })}>{admin ? <ShieldOff size={17} /> : <ShieldCheck size={17} />}</button>
