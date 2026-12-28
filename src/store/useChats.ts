@@ -19,6 +19,12 @@ type Dock = { chatId: number; projectRef: string };
 
 type ChatState = {
     me: number | null;
+    /** The signed-in person's own name, photo and bio. */
+    myself: ChatUser | null;
+    editingProfile: boolean;
+    setEditingProfile: (open: boolean) => void;
+    /** Shows a changed name, photo or bio wherever that person appears. */
+    updatePerson: (person: Omit<ChatUser, 'email'>) => void;
     chats: Chat[];
     contacts: ChatUser[];
     invitations: Invitation[];
@@ -141,7 +147,7 @@ export const useChats = create<ChatState>((set, get) => {
     };
 
     return {
-        me: null, chats: [], contacts: [], invitations: [], status: 'idle', error: '', threads: {}, pending: {}, drafts: {}, typing: {},
+        me: null, myself: null, editingProfile: false, chats: [], contacts: [], invitations: [], status: 'idle', error: '', threads: {}, pending: {}, drafts: {}, typing: {},
         selectedProject: {}, activeId: null, dock: storedDock(), dockOpen: true, textSize: storedTextSize(),
         setTextSize: size => {
             const textSize = clampSize(size);
@@ -149,6 +155,14 @@ export const useChats = create<ChatState>((set, get) => {
             set({ textSize });
         },
         token: () => getToken(),
+        setEditingProfile: editingProfile => set({ editingProfile }),
+        updatePerson: person => set(state => {
+            const patch = (item: ChatUser) => item.id === person.id ? { ...item, ...person } : item;
+            return {
+                myself: state.myself && patch(state.myself), contacts: state.contacts.map(patch),
+                chats: state.chats.map(chat => ({ ...chat, otherUser: chat.otherUser && patch(chat.otherUser), participants: chat.participants?.map(patch) })),
+            };
+        }),
 
         connect: source => {
             getToken = source;
@@ -169,6 +183,7 @@ export const useChats = create<ChatState>((set, get) => {
                 });
                 current.on('chat:message', ({ chatId, message }: { chatId: number; message: Message }) => receive(chatId, message));
                 current.on('chat:created', ({ chat }: { chat: Chat }) => { if (chat?.id) void get().refreshChat(chat.id); });
+                current.on('profile:updated', (person: Omit<ChatUser, 'email'>) => get().updatePerson(person));
                 current.on('chat:invited', () => { void get().reload(); });
                 current.on('chat:updated', ({ chatId }: { chatId: number }) => { void get().refreshChat(chatId); });
                 current.on('chat:deleted', ({ chatId, messageId }: { chatId: number; messageId: number }) => {
@@ -210,7 +225,8 @@ export const useChats = create<ChatState>((set, get) => {
                 ]);
                 const known = new Map(get().chats.map(chat => [chat.id, chat]));
                 set(state => ({
-                    me: state.me ?? me?.user?.id ?? null, contacts: people.users || [], invitations: invited.invitations || [], status: 'ready', error: '',
+                    me: state.me ?? me?.user?.id ?? null,
+                    myself: me?.user ? { id: me.user.id, username: me.profile?.display_name || me.user.username, email: me.user.email, avatar_url: me.profile?.avatar_url, bio: me.profile?.bio } : state.myself, contacts: people.users || [], invitations: invited.invitations || [], status: 'ready', error: '',
                     // The list omits read times, which only the single-chat request returns.
                     chats: byRecent((list.chats || []).map(chat => ({
                         ...chat, unread: chat.id === state.activeId && document.visibilityState === 'visible' ? 0 : chat.unread,

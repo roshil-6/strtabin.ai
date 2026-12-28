@@ -13,7 +13,7 @@ export default function PeoplePicker({ people, selected, onChange }: { people: C
         {shown.map(person => {
             const on = selected.includes(person.id);
             return <button key={person.id} type="button" className="chat-row chat-row-small" role="checkbox" aria-checked={on} onClick={() => onChange(on ? selected.filter(id => id !== person.id) : [...selected, person.id])}>
-                <ChatAvatar name={personName(person)} size={40} /><span className="chat-row-body"><strong>{personName(person)}</strong></span><i className="chat-check" data-on={on || undefined}>{on && <Check size={14} />}</i>
+                <ChatAvatar photo={person.avatar_url} name={personName(person)} size={40} /><span className="chat-row-body"><strong>{personName(person)}</strong></span><i className="chat-check" data-on={on || undefined}>{on && <Check size={14} />}</i>
             </button>;
         })}
         {!shown.length && <p className="chat-empty">{people.length ? 'Nobody matches.' : 'Nobody here yet.'}</p>}

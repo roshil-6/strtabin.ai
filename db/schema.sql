@@ -20,11 +20,21 @@ CREATE TABLE IF NOT EXISTS profiles (
     user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
     bio TEXT,
     avatar_url TEXT,
+    display_name TEXT,
     created_at TEXT DEFAULT (datetime('now')),
     updated_at TEXT DEFAULT (datetime('now'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_profiles_user ON profiles(user_id);
+
+-- Profile photos: small square pictures kept in the database, so a redeploy never loses them
+CREATE TABLE IF NOT EXISTS profile_photos (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    photo_key TEXT UNIQUE NOT NULL,
+    mime TEXT NOT NULL,
+    data TEXT NOT NULL,
+    updated_at TEXT DEFAULT (datetime('now'))
+);
 
 -- Workspaces: individual or team
 CREATE TABLE IF NOT EXISTS workspaces (

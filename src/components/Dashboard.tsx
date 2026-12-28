@@ -21,6 +21,8 @@ import { Plus, Layout, Calendar, CheckSquare, ArrowRight, ListTodo, Clock, Bot, 
 import { useTour, tourSeen } from '../lib/productTour';
 const ExportPdfDialog = lazy(() => import('./ExportPdfDialog'));
 
+import { personName, useChats } from '../store/useChats';
+import ChatAvatar from './chat/ChatAvatar';
 import ThemeToggle from './ThemeToggle';
 import type { CanvasData } from '../store/useStore';
 import { isListedProject, isTeamProject, tagTeamProjects } from '../lib/projectVisibility';
@@ -102,6 +104,7 @@ export default function Dashboard() {
         return () => clearTimeout(timer);
     }, []);
 
+    const myself = useChats(state => state.myself);
     useEffect(() => {
         getToken().then((token) => {
             if (token) {
@@ -750,8 +753,8 @@ export default function Dashboard() {
 
                 <div className="shrink-0 border-t border-[var(--border)] bg-[var(--bg-panel)] p-4 md:p-5">
                     <div className="flex items-center justify-between gap-2">
-                        <div className="flex min-w-0 items-center gap-3 text-[var(--text-muted)]">
-                            {user?.imageUrl ? (
+                        <button type="button" disabled={!user} title={user ? 'Edit your profile' : undefined} onClick={() => useChats.getState().setEditingProfile(true)} className="flex min-w-0 items-center gap-3 rounded-lg text-left text-[var(--text-muted)]">
+                            {myself?.avatar_url ? <ChatAvatar photo={myself.avatar_url} name={personName(myself)} size={32} /> : user?.imageUrl ? (
                                 <img src={user.imageUrl} alt={user.fullName || 'User'} className="h-8 w-8 shrink-0 rounded-full border border-[var(--border)] object-cover" />
                             ) : (
                                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--input-bg)] text-[10px] font-bold text-[var(--text)]">
@@ -759,10 +762,10 @@ export default function Dashboard() {
                                 </div>
                             )}
                             <div className="min-w-0 text-[11px]">
-                                <p className="mb-1 truncate font-bold leading-none text-[var(--text)]">{user ? (user.fullName || user.firstName || 'User') : 'Guest User'}</p>
+                                <p className="mb-1 truncate font-bold leading-none text-[var(--text)]">{user ? (myself?.username || user.fullName || user.firstName || 'User') : 'Guest User'}</p>
                                 <p className="truncate tracking-wide text-[var(--text-dim)]">{user ? (user.primaryEmailAddress?.emailAddress || 'Signed in') : 'Temporary Session'}</p>
                             </div>
-                        </div>
+                        </button>
                         <div className="flex shrink-0 items-center gap-0.5">
                             {!user ? (
                                 <button

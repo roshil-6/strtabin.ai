@@ -13,6 +13,10 @@ import {
     getUserByEmail,
     getProfile,
     updateProfile,
+    setProfilePhoto,
+    removeProfilePhoto,
+    getProfilePhoto,
+    getChatCompanionIds,
     createWorkspace,
     getWorkspace,
     getWorkspacesForUser,
@@ -53,6 +57,14 @@ import { requireClerkAuth as requireAuthMiddleware } from '../middleware/require
 function sanitizeStr(val, maxLen = 200) {
     if (val == null) return null;
     return String(val).trim().slice(0, maxLen) || null;
+}
+
+/** The real picture type, read from the file itself. */
+function photoType(bytes) {
+    if (bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return 'image/jpeg';
+    if (bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+    if (bytes.toString('latin1', 0, 4) === 'RIFF' && bytes.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
+    return null;
 }
 
 function validateProjectStatus(s) {
@@ -577,15 +589,66 @@ export function registerWorkspaceRoutes(app, clerkClient) {
         }
     });
 
-    // PATCH /api/me/profile — update own profile
+    /** Answers with the saved profile and shows it to everyone who shares a chat with this person. */
+    const sendProfile = async (req, res) => {
+        const [user, profile] = [await getUserById(req.userId), await getProfile(req.userId)];
+        const person = { id: req.userId, username: profile?.display_name || user.username, avatar_url: profile?.avatar_url || null, bio: profile?.bio || null };
+        const io = req.app?.locals?.io;
+        if (io) for (const id of await getChatCompanionIds(req.userId)) io.to(`user:${id}`).emit('profile:updated', person);
+        return res.json({ ok: true, profile, person });
+    };
+
+    // PATCH /api/me/profile — change own name or bio
     app.patch('/api/me/profile', requireAuthMiddleware, async (req, res) => {
         try {
-            const { bio } = req.body || {};
-            await updateProfile(req.userId, { bio: sanitizeStr(bio, 500) });
-            return res.json({ ok: true, profile: await getProfile(req.userId) });
+            const { bio, displayName } = req.body || {};
+            await updateProfile(req.userId, {
+                ...(bio !== undefined ? { bio: sanitizeStr(bio, 500) } : {}),
+                ...(displayName !== undefined ? { displayName: sanitizeStr(String(displayName ?? '').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' '), 60) } : {}),
+            });
+            return await sendProfile(req, res);
         } catch (err) {
             console.error('Update profile error:', err);
             return res.status(500).json({ error: 'Failed to update profile.' });
+        }
+    });
+
+    // PUT /api/me/photo — the app sends a small square picture as a data URL
+    app.put('/api/me/photo', requireAuthMiddleware, async (req, res) => {
+        try {
+            const match = /^data:image\/(?:jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(String(req.body?.photo || ''));
+            const bytes = match ? Buffer.from(match[1], 'base64') : null;
+            const mime = bytes && photoType(bytes);
+            if (!mime) return res.status(400).json({ error: 'Choose a JPG, PNG or WebP photo.' });
+            if (bytes.length > 250 * 1024) return res.status(400).json({ error: 'This photo is too large.' });
+            await setProfilePhoto(req.userId, { mime, data: bytes.toString('base64') });
+            return await sendProfile(req, res);
+        } catch (err) {
+            console.error('Save photo error:', err);
+            return res.status(500).json({ error: 'Could not save your photo.' });
+        }
+    });
+
+    app.delete('/api/me/photo', requireAuthMiddleware, async (req, res) => {
+        try {
+            await removeProfilePhoto(req.userId);
+            return await sendProfile(req, res);
+        } catch (err) {
+            console.error('Remove photo error:', err);
+            return res.status(500).json({ error: 'Could not remove your photo.' });
+        }
+    });
+
+    // GET /api/avatars/:key — image tags cannot sign in, so the address itself is a long random key
+    app.get('/api/avatars/:key', async (req, res) => {
+        try {
+            const photo = /^[\w-]{24}$/.test(req.params.key) ? await getProfilePhoto(req.params.key) : null;
+            if (!photo) return res.status(404).json({ error: 'Photo not found.' });
+            res.set({ 'Content-Type': photo.mime, 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' });
+            return res.send(Buffer.from(photo.data, 'base64'));
+        } catch (err) {
+            console.error('Photo error:', err);
+            return res.status(500).json({ error: 'Could not load this photo.' });
         }
     });
 

@@ -17,7 +17,7 @@ async function fetchWithAuth(path: string, options: RequestInit = {}, token: str
   return data;
 }
 
-export type ChatUser = { id: number; username: string | null; email: string | null; last_read_at?: string | null };
+export type ChatUser = { id: number; username: string | null; email: string | null; avatar_url?: string | null; bio?: string | null; last_read_at?: string | null };
 export type ChatProject = { ref: string; title: string; addedBy: number | null };
 export type Message = {
   id: number;

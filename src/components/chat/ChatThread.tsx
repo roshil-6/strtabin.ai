@@ -225,7 +225,7 @@ export default function ChatThread({ chatId, docked = false }: { chatId: number;
         <div ref={top} className="chat-top"><div className="chat-island">
         <header className="chat-head">
             <button type="button" className="chat-icon chat-back" aria-label="Back to chats" onClick={() => navigate('/chats')}><ArrowLeft size={21} /></button>
-            <button type="button" className="chat-head-main" onClick={() => setPanel('info')}><ChatAvatar name={title} kind={!group && !alone ? 'person' : group ? 'group' : projects.length ? 'project' : 'section'} size={40} /><span><strong>{title}</strong><small data-typing={!!typing || undefined}>{subtitle}</small></span></button>
+            <button type="button" className="chat-head-main" onClick={() => setPanel('info')}><ChatAvatar photo={chat?.otherUser?.avatar_url} name={title} kind={!group && !alone ? 'person' : group ? 'group' : projects.length ? 'project' : 'section'} size={40} /><span><strong>{title}</strong><small data-typing={!!typing || undefined}>{subtitle}</small></span></button>
             {docked ? <button type="button" className="chat-icon" title="Hide chat" aria-label="Hide chat" onClick={() => useChats.getState().setDockOpen(false)}><PanelLeftClose size={19} /></button>
                 : <button type="button" className="chat-icon" title="Chat info" aria-label="Chat info" onClick={() => setPanel('info')}><Info size={20} /></button>}
         </header>
@@ -252,7 +252,7 @@ export default function ChatThread({ chatId, docked = false }: { chatId: number;
                         const mine = message.sender_id === me;
                         const replied = messageMeta(message.metadata).replyToId || message.reply_to_id;
                         const original = replied ? messages.find(item => item.id === replied) : undefined;
-                        return <ChatMessage key={message.id} message={message} mine={mine} first={!position || previous.sender_id !== message.sender_id || time - before > GROUP_GAP} sender={group && !mine ? message.sender_username || personName(people.get(message.sender_id)) : undefined}
+                        return <ChatMessage key={message.id} message={message} mine={mine} first={!position || previous.sender_id !== message.sender_id || time - before > GROUP_GAP} sender={group && !mine ? people.has(message.sender_id) ? personName(people.get(message.sender_id)) : message.sender_username || 'Someone' : undefined}
                             read={!alone && readUntil >= time} fresh={!mine && time > openedAt} quoted={replied ? original ? quoteOf(original, me) : { sender: 'Reply', text: 'Earlier message' } : null} hasProject={!!ref}
                             onReply={setReply} onTask={onTask} onWriting={onWriting} onDelete={onDelete} onJump={onJump} />;
                     })}

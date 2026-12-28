@@ -199,8 +199,13 @@ export const workspaceService = {
     return fetchWithAuth('/api/me', {}, token);
   },
 
-  async updateProfile(data: { bio?: string }, token: string | null) {
+  async updateProfile(data: { bio?: string; displayName?: string }, token: string | null) {
     return fetchWithAuth('/api/me/profile', { method: 'PATCH', body: JSON.stringify(data) }, token);
+  },
+
+  /** `photo` is a data URL; null removes the photo. */
+  async setPhoto(photo: string | null, token: string | null) {
+    return fetchWithAuth('/api/me/photo', photo ? { method: 'PUT', body: JSON.stringify({ photo }) } : { method: 'DELETE' }, token);
   },
 
   async logExecution(

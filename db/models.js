@@ -61,21 +61,36 @@ export async function getProfile(userId) {
     return qGet('SELECT * FROM profiles WHERE user_id = ?', [userId]);
 }
 
-export async function updateProfile(userId, { bio }) {
-    const n = nowSql();
-    if (isPostgres()) {
-        await qRun(
-            `INSERT INTO profiles (user_id, bio, updated_at) VALUES (?, ?, ${n})
-             ON CONFLICT (user_id) DO UPDATE SET bio = EXCLUDED.bio, updated_at = EXCLUDED.updated_at`,
-            [userId, bio || null]
-        );
-    } else {
-        await qRun(
-            `INSERT INTO profiles (user_id, bio, updated_at) VALUES (?, ?, ${n})
-             ON CONFLICT(user_id) DO UPDATE SET bio = excluded.bio, updated_at = excluded.updated_at`,
-            [userId, bio || null]
-        );
-    }
+/** Changes only the fields that are given; an empty value clears one. */
+export async function updateProfile(userId, { bio, displayName }) {
+    await qRun('INSERT INTO profiles (user_id) VALUES (?) ON CONFLICT (user_id) DO NOTHING', [userId]);
+    const fields = [['bio', bio], ['display_name', displayName]].filter(([, value]) => value !== undefined);
+    if (!fields.length) return;
+    await qRun(`UPDATE profiles SET ${fields.map(([name]) => `${name} = ?`).join(', ')}, updated_at = ${nowSql()} WHERE user_id = ?`, [...fields.map(([, value]) => value || null), userId]);
+}
+
+/** Saves a photo under a new random address, so browsers can keep each picture for good. */
+export async function setProfilePhoto(userId, { mime, data }) {
+    const key = crypto.randomBytes(18).toString('base64url');
+    await updateProfile(userId, {});
+    await qRun(`INSERT INTO profile_photos (user_id, photo_key, mime, data) VALUES (?, ?, ?, ?)
+        ON CONFLICT (user_id) DO UPDATE SET photo_key = excluded.photo_key, mime = excluded.mime, data = excluded.data, updated_at = ${nowSql()}`, [userId, key, mime, data]);
+    await qRun('UPDATE profiles SET avatar_url = ? WHERE user_id = ?', [`/api/avatars/${key}`, userId]);
+}
+
+export async function removeProfilePhoto(userId) {
+    await qRun('UPDATE profiles SET avatar_url = NULL WHERE user_id = ?', [userId]);
+    await qRun('DELETE FROM profile_photos WHERE user_id = ?', [userId]);
+}
+
+export async function getProfilePhoto(key) {
+    return qGet('SELECT mime, data FROM profile_photos WHERE photo_key = ?', [key]);
+}
+
+/** Everyone who sees this person in a chat, including the person. */
+export async function getChatCompanionIds(userId) {
+    const rows = await qAll('SELECT DISTINCT user_id FROM chat_participants WHERE chat_id IN (SELECT chat_id FROM chat_participants WHERE user_id = ?)', [userId]);
+    return [...new Set([Number(userId), ...rows.map(row => Number(row.user_id))])];
 }
 
 // ─── Workspaces ────────────────────────────────────────────────────────────
@@ -522,11 +537,12 @@ export async function doUsersShareWorkspace(userId1, userId2) {
 export async function getUsersWhoShareWorkspaceWith(currentUserId, limit = 100) {
     return qAll(
         `
-        SELECT DISTINCT u.id, u.username, u.email FROM users u
+        SELECT DISTINCT u.id, COALESCE(p.display_name, u.username) AS username, u.email, p.avatar_url FROM users u
+        LEFT JOIN profiles p ON p.user_id = u.id
         JOIN workspace_members wm1 ON wm1.user_id = u.id
         JOIN workspace_members wm2 ON wm2.workspace_id = wm1.workspace_id AND wm2.user_id = ?
         WHERE u.id != ?
-        ORDER BY u.username ASC, u.id ASC
+        ORDER BY username ASC, u.id ASC
         LIMIT ?
     `,
         [currentUserId, currentUserId, limit]
@@ -538,13 +554,14 @@ export async function searchUsersForChat(query, currentUserId, limit = 20) {
     const qv = `%${String(query).trim()}%`;
     return qAll(
         `
-        SELECT DISTINCT u.id, u.username, u.email FROM users u
+        SELECT DISTINCT u.id, COALESCE(p.display_name, u.username) AS username, u.email, p.avatar_url FROM users u
+        LEFT JOIN profiles p ON p.user_id = u.id
         JOIN workspace_members wm1 ON wm1.user_id = u.id
         JOIN workspace_members wm2 ON wm2.workspace_id = wm1.workspace_id AND wm2.user_id = ?
-        WHERE u.id != ? AND (LOWER(COALESCE(u.username,'')) LIKE LOWER(?) OR LOWER(COALESCE(u.email,'')) LIKE LOWER(?))
-        ORDER BY u.username ASC LIMIT ?
+        WHERE u.id != ? AND (LOWER(COALESCE(u.username,'')) LIKE LOWER(?) OR LOWER(COALESCE(p.display_name,'')) LIKE LOWER(?) OR LOWER(COALESCE(u.email,'')) LIKE LOWER(?))
+        ORDER BY username ASC LIMIT ?
     `,
-        [currentUserId, currentUserId, qv, qv, limit]
+        [currentUserId, currentUserId, qv, qv, qv, limit]
     );
 }
 
@@ -912,19 +929,20 @@ export async function getBatchChatParticipants(chatIds) {
     const ph = chatIds.map(() => '?').join(',');
     const rows = await qAll(
         `
-        SELECT cp.chat_id, u.id, u.username, u.email
+        SELECT cp.chat_id, u.id, COALESCE(p.display_name, u.username) AS username, u.email, p.avatar_url, p.bio
         FROM chat_participants cp
         JOIN users u ON u.id = cp.user_id
+        LEFT JOIN profiles p ON p.user_id = u.id
         WHERE cp.chat_id IN (${ph})
         ORDER BY cp.chat_id, u.id
     `,
         chatIds
     );
-    /** @type {Map<number, { id: number, username: string | null, email: string | null }[]>} */
+    /** @type {Map<number, { id: number, username: string | null, email: string | null, avatar_url: string | null, bio: string | null }[]>} */
     const map = new Map();
     for (const r of rows) {
         const list = map.get(r.chat_id) || [];
-        list.push({ id: r.id, username: r.username, email: r.email });
+        list.push({ id: r.id, username: r.username, email: r.email, avatar_url: r.avatar_url, bio: r.bio });
         map.set(r.chat_id, list);
     }
     return map;
@@ -1015,8 +1033,9 @@ export async function getChatWithParticipants(chatId, userId) {
 
     const participants = await qAll(
         `
-        SELECT u.id, u.username, u.email, cp.last_read_at FROM chat_participants cp
+        SELECT u.id, COALESCE(p.display_name, u.username) AS username, u.email, p.avatar_url, p.bio, cp.last_read_at FROM chat_participants cp
         JOIN users u ON u.id = cp.user_id
+        LEFT JOIN profiles p ON p.user_id = u.id
         WHERE cp.chat_id = ?
     `,
         [chatId]
@@ -1032,8 +1051,9 @@ export async function getMessages(chatId, userId, beforeId = null, limit = 50) {
     if (!isMember) return [];
 
     let sql = `
-        SELECT m.*, u.username as sender_username FROM messages m
+        SELECT m.*, COALESCE(p.display_name, u.username) as sender_username FROM messages m
         JOIN users u ON u.id = m.sender_id
+        LEFT JOIN profiles p ON p.user_id = u.id
         WHERE m.chat_id = ?
     `;
     const params = [chatId];
@@ -1068,7 +1088,7 @@ export async function createMessage(chatId, senderId, content, type = 'text', re
 
 export async function getMessage(id) {
     return qGet(
-        'SELECT m.*, u.username as sender_username FROM messages m JOIN users u ON u.id = m.sender_id WHERE m.id = ?',
+        'SELECT m.*, COALESCE(p.display_name, u.username) as sender_username FROM messages m JOIN users u ON u.id = m.sender_id LEFT JOIN profiles p ON p.user_id = u.id WHERE m.id = ?',
         [id]
     );
 }

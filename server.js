@@ -144,6 +144,7 @@ app.use((req, res, next) => {
     if (req.path === '/api/canvas/share') return express.json({ limit: '2mb' })(req, res, next);
     // Team project canvases can also carry board images and report screenshots.
     if (req.path.match(/^\/api\/projects\/\d+\/canvas$/)) return express.json({ limit: '9mb' })(req, res, next);
+    if (req.path === '/api/me/photo') return express.json({ limit: '400kb' })(req, res, next);
     if (req.path === '/api/personal-workspace') return express.json({ limit: '9mb' })(req, res, next);
     express.json({ limit: '50kb' })(req, res, next);
 });
@@ -247,6 +248,8 @@ const globalLimiter = rateLimit({
     skip: (req) => {
         if (req.path === '/' || req.path === '/health' || req.path === '/api/health') return true;
         if (req.method === 'GET' && /^\/api\/projects\/\d+\/canvas$/.test(req.path)) return true;
+        // Profile photos load without a sign-in and are cached for good after the first time.
+        if (req.method === 'GET' && req.path.startsWith('/api/avatars/')) return true;
         if (process.env.RATE_LIMIT_GLOBAL_SKIP_CANVAS_POST === '1' && req.method === 'POST' && /^\/api\/projects\/\d+\/canvas$/.test(req.path)) {
             return true;
         }

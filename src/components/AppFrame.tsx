@@ -1,12 +1,14 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { useAuth, useClerk, useUser } from '@clerk/clerk-react';
+import { useAuth, useUser } from '@clerk/clerk-react';
 import { CalendarDays, FolderKanban, MessageCircle, Moon, PanelLeftOpen, Sparkles, Sun, UserRound } from 'lucide-react';
 import { isGuestModeEnabled } from '../constants';
 import { useTheme } from '../context/useTheme';
 import { projectIdFromPath } from '../lib/productTour';
-import { chatForProject, useChats } from '../store/useChats';
+import { chatForProject, personName, useChats } from '../store/useChats';
+import ChatAvatar from './chat/ChatAvatar';
 import ChatThread from './chat/ChatThread';
+import ProfileDialog from './ProfileDialog';
 import '../styles/chat.css';
 
 const SECTIONS = [
@@ -20,11 +22,10 @@ const SECTIONS = [
 export default function AppFrame({ publicPage, children }: { publicPage: boolean; children: ReactNode }) {
     const { isSignedIn, getToken } = useAuth();
     const { user } = useUser();
-    const { openUserProfile } = useClerk();
     const { resolved, setTheme } = useTheme();
     const { pathname } = useLocation();
     const navigate = useNavigate();
-    const { chats, dock, dockOpen } = useChats();
+    const { chats, dock, dockOpen, myself, editingProfile, setEditingProfile } = useChats();
     const framed = !publicPage && (!!isSignedIn || isGuestModeEnabled());
 
     // Clerk may hand out a new getToken function; that must not reconnect the live chat.
@@ -71,10 +72,11 @@ export default function AppFrame({ publicPage, children }: { publicPage: boolean
             {links}
             <span className="app-rail-gap" />
             <button type="button" title={resolved === 'dark' ? 'Light theme' : 'Dark theme'} aria-label={resolved === 'dark' ? 'Use light theme' : 'Use dark theme'} onClick={() => setTheme(resolved === 'dark' ? 'light' : 'dark')}><span>{resolved === 'dark' ? <Sun size={21} /> : <Moon size={21} />}</span></button>
-            <button type="button" title={isSignedIn ? 'Your account' : 'Sign in'} aria-label={isSignedIn ? 'Your account' : 'Sign in'} onClick={() => isSignedIn ? openUserProfile() : navigate('/auth')}>{user?.imageUrl ? <img className="app-rail-face" src={user.imageUrl} alt="" /> : <span><UserRound size={21} /></span>}</button>
+            <button type="button" title={isSignedIn ? 'Your profile' : 'Sign in'} aria-label={isSignedIn ? 'Your profile' : 'Sign in'} onClick={() => isSignedIn ? setEditingProfile(true) : navigate('/auth')}>{myself?.avatar_url ? <ChatAvatar photo={myself.avatar_url} name={personName(myself)} size={32} /> : user?.imageUrl ? <img className="app-rail-face" src={user.imageUrl} alt="" /> : <span><UserRound size={21} /></span>}</button>
         </nav>}
         {chat && dockOpen && <aside className="app-dock" aria-label="Project chat"><ChatThread key={chat.id} chatId={chat.id} docked /></aside>}
         {chat && !dockOpen && <button type="button" className="app-dock-open" title="Show chat" aria-label="Show chat" onClick={() => useChats.getState().setDockOpen(true)}><PanelLeftOpen size={19} />{!!chat.unread && <b className="chat-unread">{chat.unread}</b>}</button>}
+        {isSignedIn && editingProfile && <ProfileDialog close={() => setEditingProfile(false)} />}
         <div className="app-main">{children}</div>
         {tabs && <nav className="app-tabs" aria-label="Main">{links}</nav>}
     </div>;

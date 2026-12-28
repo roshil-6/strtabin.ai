@@ -91,6 +91,10 @@ export async function initDb() {
             }
         } catch { /* ignore */ }
 
+        if (!db.prepare('PRAGMA table_info(profiles)').all().some((c) => c.name === 'display_name')) {
+            db.exec('ALTER TABLE profiles ADD COLUMN display_name TEXT');
+        }
+
         try {
             db.exec(`
             CREATE TABLE IF NOT EXISTS shared_canvases (

@@ -29,25 +29,17 @@ import {
 } from 'lucide-react';
 import { workspaceService } from '../services/workspaceService';
 import { chatService } from '../services/chatService';
+import { useChats } from '../store/useChats';
+import ChatAvatar from './chat/ChatAvatar';
 
 type ProfileData = {
   user: { id: number; username: string | null; email: string | null; created_at?: string };
-  profile: { bio: string | null; avatar_url?: string | null };
+  profile: { bio: string | null; avatar_url?: string | null; display_name?: string | null };
   progress: { total: number; count: number };
   activities: Array<{ action: string; workspace_name: string; project_title: string | null; created_at: string }>;
   projects: Array<{ id: number; title: string; status: string; workspace_name: string; workspace_id?: number }>;
   canChat?: boolean;
 };
-
-function getInitials(name: string | null, email: string | null) {
-  if (name) {
-    const parts = name.trim().split(/\s+/);
-    if (parts.length >= 2) return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-    return name.slice(0, 2).toUpperCase();
-  }
-  if (email) return email.slice(0, 2).toUpperCase();
-  return '?';
-}
 
 function formatRelativeTime(dateStr: string) {
   const d = new Date(dateStr);
@@ -87,14 +79,14 @@ export default function ProfilePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [currentUserId, setCurrentUserId] = useState<number | null>(null);
-  const [editingBio, setEditingBio] = useState(false);
-  const [bioDraft, setBioDraft] = useState('');
-  const [saving, setSaving] = useState(false);
+  const { myself, setEditingProfile } = useChats();
   const [showSecurityModal, setShowSecurityModal] = useState(false);
 
   const isOwnProfile = data && currentUserId === data.user.id;
-  const displayName = data?.user?.username || data?.user?.email || 'Anonymous';
-  const profileUrl = typeof window !== 'undefined' ? `${window.location.origin}/profile/${encodeURIComponent(displayName)}` : '';
+  // Your own changes show at once, without loading the page again.
+  const shown = isOwnProfile && myself ? { name: myself.username, avatar: myself.avatar_url, bio: myself.bio } : { name: data?.profile?.display_name || data?.user?.username, avatar: data?.profile?.avatar_url, bio: data?.profile?.bio };
+  const displayName = shown.name || data?.user?.email || 'Anonymous';
+  const profileUrl = typeof window !== 'undefined' ? `${window.location.origin}/profile/${encodeURIComponent(data?.user?.username || data?.user?.email || '')}` : '';
 
   useEffect(() => {
     if (!username) return;
@@ -120,7 +112,6 @@ export default function ProfilePage() {
             activities: me.activities ?? [],
             projects: me.projects ?? [],
           });
-          setBioDraft(me.profile?.bio || '');
         } catch {
           setError('Failed to load profile');
         } finally {
@@ -137,29 +128,12 @@ export default function ProfilePage() {
           const profileRest = { ...d } as ProfileData & { streak?: number };
           delete profileRest.streak;
           setData(profileRest);
-          setBioDraft(d.profile?.bio || '');
         })
         .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load profile'))
         .finally(() => setLoading(false));
     };
     load();
   }, [username, navigate, getToken]);
-
-  const handleSaveBio = async () => {
-    if (!data || !isOwnProfile) return;
-    setSaving(true);
-    try {
-      const token = await getToken();
-      await workspaceService.updateProfile({ bio: bioDraft }, token);
-      setData((prev) => (prev ? { ...prev, profile: { ...prev.profile, bio: bioDraft } } : null));
-      setEditingBio(false);
-      toast.success('Profile updated');
-    } catch {
-      toast.error('Failed to update');
-    } finally {
-      setSaving(false);
-    }
-  };
 
   const handleCopyProfileLink = () => {
     navigator.clipboard.writeText(profileUrl);
@@ -204,19 +178,7 @@ export default function ProfilePage() {
               <div className="relative px-4 sm:px-8 pb-4 sm:pb-6 -mt-12 sm:-mt-20">
                 <div className="flex flex-col sm:flex-row items-center sm:items-end gap-3 sm:gap-4">
                   <div className="shrink-0 relative">
-                    {data.profile?.avatar_url ? (
-                      <img
-                        src={data.profile.avatar_url}
-                        alt=""
-                        className="w-20 h-20 sm:w-28 sm:h-28 rounded-xl sm:rounded-2xl object-cover border-2 sm:border-4 border-[var(--bg-page)] shadow-xl"
-                      />
-                    ) : (
-                      <div className="w-20 h-20 sm:w-28 sm:h-28 rounded-xl sm:rounded-2xl note-box flex items-center justify-center border-2 sm:border-4 border-[var(--bg-page)] shadow-xl">
-                        <span className="text-xl sm:text-3xl font-black text-[var(--text-muted)]">
-                          {getInitials(data.user.username, data.user.email)}
-                        </span>
-                      </div>
-                    )}
+                    <ChatAvatar photo={shown.avatar} name={displayName} size={112} />
                   </div>
                   <div className="flex-1 text-center sm:text-left min-w-0">
                     <h1 className="text-lg sm:text-3xl font-black text-[var(--text)] truncate">{displayName}</h1>
@@ -236,53 +198,9 @@ export default function ProfilePage() {
 
             {/* Bio section */}
             <div className="rounded-xl md:rounded-2xl note-box border border-[var(--border)] p-4 md:p-6 mb-4 md:mb-6">
-              {editingBio ? (
-                <div>
-                  <textarea
-                    value={bioDraft}
-                    onChange={(e) => setBioDraft(e.target.value)}
-                    placeholder="Share your professional focus, interests, or what you're working on..."
-                    className="w-full px-4 py-3 bg-[var(--input-bg)] border border-[var(--input-border)] rounded-xl text-[var(--text)] placeholder-[var(--text-dim)] focus:outline-none focus:border-[var(--border-strong)] resize-none"
-                    rows={3}
-                    autoFocus
-                  />
-                  <div className="flex gap-2 mt-2">
-                    <button
-                      onClick={handleSaveBio}
-                      disabled={saving}
-                      className="px-4 py-2 bg-[var(--text)] text-[var(--bg-page)] font-bold rounded-xl hover:opacity-90 disabled:opacity-50"
-                    >
-                      {saving ? <Loader2 size={18} className="animate-spin" /> : 'Save'}
-                    </button>
-                    <button
-                      onClick={() => { setEditingBio(false); setBioDraft(data.profile?.bio || ''); }}
-                      className="px-4 py-2 rounded-xl border border-[var(--border)] text-[var(--text-muted)] hover:bg-[var(--input-bg)]"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <>
-                  <div className="flex items-center justify-between mb-2">
-                    <h2 className="text-sm font-black text-[var(--text-muted)] uppercase tracking-wider">About</h2>
-                    {isOwnProfile && (
-                      <button
-                        onClick={() => setEditingBio(true)}
-                        className="flex items-center gap-2 text-xs text-[var(--text-muted)] hover:text-[var(--text)] font-bold"
-                      >
-                        <Pencil size={12} />
-                        Edit
-                      </button>
-                    )}
-                  </div>
-                  {data.profile?.bio ? (
-                    <p className="text-[var(--text)] leading-relaxed">{data.profile.bio}</p>
-                  ) : (
-                    <p className="text-[var(--text-dim)] italic">No bio yet — add one to introduce yourself!</p>
-                  )}
-                </>
-              )}
+              <h2 className="text-sm font-semibold text-[var(--text-muted)] mb-2">About</h2>
+              {shown.bio ? <p className="text-[var(--text)] leading-relaxed whitespace-pre-wrap break-words">{shown.bio}</p>
+                : <p className="text-[var(--text-muted)]">{isOwnProfile ? 'Add a few words about you or your work.' : 'No bio yet.'}</p>}
             </div>
 
             {/* Stats — compact row */}
@@ -320,6 +238,14 @@ export default function ProfilePage() {
             <div className="flex flex-wrap gap-3 mb-8">
               {isOwnProfile ? (
                 <>
+                  <button
+                    type="button"
+                    onClick={() => setEditingProfile(true)}
+                    className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--text)] text-[var(--bg-page)] hover:opacity-90 font-bold text-sm transition-all"
+                  >
+                    <Pencil size={18} />
+                    Edit profile
+                  </button>
                   <button
                     onClick={handleCopyProfileLink}
                     className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[var(--border)] text-[var(--text)] hover:bg-[var(--input-bg)] font-bold text-sm transition-all"
