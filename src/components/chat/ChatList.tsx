@@ -26,7 +26,7 @@ function Preview({ chat }: { chat: Chat }) {
     if (draft?.trim() && activeId !== chat.id) return <><b className="chat-row-draft">Draft:</b> {draftPlainText(draft)}</>;
     if (!chat.last_message) return <>{chat.projects?.length ? `Project: ${chat.projects[0].title}` : 'No messages yet'}</>;
     const text = previewText(chat.last_message_type, chat.last_message, chat.last_message_metadata);
-    const sender = chat.type === 'group' && !isPrivateChat(chat)
+    const sender = messageMeta(chat.last_message_metadata).sasha ? 'Sasha: ' : chat.type === 'group' && !isPrivateChat(chat)
         ? chat.last_message_sender_id === me ? 'You: ' : `${chat.participants?.find(person => person.id === chat.last_message_sender_id)?.username || 'Someone'}: ` : '';
     const Icon = chat.last_message_type === 'image' ? ImageIcon : chat.last_message_type !== 'file' ? null : messageMeta(chat.last_message_metadata).voiceSeconds !== undefined ? Mic : Paperclip;
     return <>{sender}{Icon && <Icon size={14} />}{text}</>;

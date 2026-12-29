@@ -186,6 +186,13 @@ export const guideGroups: GuideGroup[] = [
                 where: 'Dashboard menu → Sasha AI',
             },
             {
+                id: 'sasha-chat', title: 'Sasha in your chats', badge: 'Pro',
+                what: 'Write @Sasha in any chat to get a summary, turn messages into tasks, set reminders, schedule work or change the connected project.',
+                how: ['Type @Sasha and your request, or tap the Sasha button at the top of the chat.', 'Summaries from the Sasha button are private: only you see them. Answers to @Sasha are visible to everyone in the chat.', 'Check what Sasha suggests and choose Apply. Others in the chat can tap Remind me too to save the same reminder.', 'With other people in the chat, Sasha only reads that chat and its connected project, never your private projects.'],
+                example: 'After a long discussion, write “@Sasha turn this into tasks” and apply the list to the project.',
+                where: 'Any chat → @Sasha, or the Sasha button',
+            },
+            {
                 id: 'in-app-reports', title: 'Generate reports with Stratabin AI', badge: 'Pro',
                 what: 'Stratabin AI reads your project and writes a report, such as a progress summary, risk review or action plan, then saves it to the project.',
                 how: ['Open the project’s AI section and go to Saved reports, then Generate.', 'Choose what the report should cover, or pick a suggestion like “Create a prioritized action plan”.', 'Choose Generate report. It uses 1 Sasha request and is saved with the project.'],

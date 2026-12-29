@@ -1,4 +1,5 @@
 /** Pure helpers for the chat interface: times, previews, inline formatting and slash commands. */
+import type { AssistantAction } from './assistantActions.ts';
 import { writingPlainText } from './writingBranches.ts';
 
 export type MessageMeta = {
@@ -15,7 +16,14 @@ export type MessageMeta = {
     projectTitle?: string;
     workspaceId?: number;
     workspaceName?: string;
+    /** Written by Sasha, with the changes she suggests. Only the server can set this. */
+    sasha?: { actions: AssistantAction[]; project?: string; state?: 'open' | 'applied' | 'undone' | 'dismissed'; reminded?: number[] };
 };
+
+/** "@Sasha …" anywhere in a message asks Sasha. */
+export const mentionsSasha = (text: string) => /(^|[^\w@.])@sasha\b/i.test(text);
+/** The "@" being typed at the end of a message, when it can still become "@Sasha". */
+export const sashaMentionStart = (text: string) => { const typed = /(?:^|\s)@(\w*)$/.exec(text)?.[1]; return typed !== undefined && 'sasha'.startsWith(typed.toLowerCase()) && typed.length < 5; };
 
 export function messageMeta(metadata: unknown): MessageMeta {
     if (!metadata) return {};
@@ -114,9 +122,15 @@ export function toolPath(tool: ProjectTool, projectRef: string): string {
 
 export type ChatCommand =
     | { type: 'task' | 'note' | 'project'; text: string }
+    | { type: 'sasha'; text: string }
+    | { type: 'summary' }
     | { type: 'open'; tool: ProjectTool };
 
 export const CHAT_COMMANDS: { name: string; hint: string; takesText: boolean }[] = [
+    { name: 'summary', hint: 'Sasha summarises this chat', takesText: false },
+    { name: 'remind', hint: 'Sasha sets a reminder for you', takesText: true },
+    { name: 'schedule', hint: 'Sasha puts work on your calendar', takesText: true },
+    { name: 'sasha', hint: 'Ask Sasha anything', takesText: true },
     { name: 'task', hint: 'Add a task to the project', takesText: true },
     { name: 'note', hint: 'Add text to the project’s writing', takesText: true },
     { name: 'project', hint: 'Start a new project in this chat', takesText: true },
@@ -130,8 +144,12 @@ export function parseCommand(input: string): ChatCommand | { error: string } | n
     const command = CHAT_COMMANDS.find(item => item.name === match[1].toLowerCase());
     if (!command) return null;
     const text = (match[2] || '').trim();
+    if (command.name === 'summary') return text ? null : { type: 'summary' };
     if (!command.takesText) return text ? null : { type: 'open', tool: command.name as ProjectTool };
     if (!text) return { error: `Add some text after /${command.name}.` };
+    if (command.name === 'sasha') return { type: 'sasha', text };
+    if (command.name === 'remind') return { type: 'sasha', text: `remind me ${text}` };
+    if (command.name === 'schedule') return { type: 'sasha', text: `schedule ${text}` };
     return { type: command.name as 'task' | 'note' | 'project', text };
 }
 

@@ -881,6 +881,33 @@ export async function deleteMessage(chatId, messageId, userId) {
     if (!result.changes) throw chatError('You can delete only your own messages.', 403);
 }
 
+/** Sasha's answer to a message, if there is one already. */
+export async function getSashaReply(chatId, messageId) {
+    const row = await qGet(`SELECT id FROM messages WHERE chat_id = ? AND reply_to_id = ? AND metadata LIKE '%"sasha":{%' ORDER BY id LIMIT 1`, [chatId, messageId]);
+    return row ? getMessage(row.id) : null;
+}
+
+/** Moves one of Sasha's suggestions to a new state. Fails when it was already decided, also from another device. */
+export async function setMessageSasha(chatId, messageId, userId, state) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+        const row = await qGet('SELECT sender_id, metadata FROM messages WHERE id = ? AND chat_id = ?', [messageId, chatId]);
+        const metadata = row?.metadata ? JSON.parse(row.metadata) : null;
+        if (!metadata?.sasha?.actions?.length) throw chatError('This suggestion is no longer available.', 404);
+        const sasha = { ...metadata.sasha };
+        if (state === 'reminded') sasha.reminded = [...new Set([...(sasha.reminded || []), userId])].slice(-500);
+        else {
+            if (Number(row.sender_id) !== userId) throw chatError('Only the person who asked can apply this.', 403);
+            const current = sasha.state || 'open';
+            const allowed = { applied: ['open'], dismissed: ['open'], open: ['applied'], undone: ['applied'] };
+            if (!allowed[state].includes(current)) throw chatError('This suggestion was already used.', 409);
+            sasha.state = state;
+        }
+        const saved = await qRun('UPDATE messages SET metadata = ? WHERE id = ? AND metadata = ?', [JSON.stringify({ ...metadata, sasha }), messageId, row.metadata]);
+        if (saved.changes) return getMessage(messageId);
+    }
+    throw chatError('This suggestion changed just now. Try again.', 409);
+}
+
 /** @param {number[]} chatIds */
 async function getBatchChatProjects(chatIds) {
     const map = new Map();

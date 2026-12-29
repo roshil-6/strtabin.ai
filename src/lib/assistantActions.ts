@@ -6,7 +6,7 @@ export const ASSISTANT_ACTION_TYPES = [
     'edit_task', 'reopen_task', 'delete_task', 'write', 'add_page', 'add_note', 'add_timeline',
     'rename_project', 'set_stage', 'set_flag', 'add_goal', 'update_goal', 'log_progress',
     'move_to_folder', 'create_folder', 'rename_folder',
-    'arrange_flow', 'set_layout',
+    'arrange_flow', 'set_layout', 'add_event',
 ] as const;
 export type AssistantActionType = typeof ASSISTANT_ACTION_TYPES[number];
 export const WORKSPACE_ACTIONS: readonly AssistantActionType[] = ['create_folder', 'rename_folder', 'open_screen', 'set_layout'];
@@ -28,6 +28,39 @@ export type AssistantUndo = {
     logs?: Record<string, DailyExecutionLog | null>;
 };
 export type AssistantWorkspace = { folders: Record<string, Folder>; dailyExecutionLogs: Record<string, DailyExecutionLog> };
+
+const firstLine = (text: string) => { const line = text.trim().split('\n')[0].replace(/^#+\s*/, ''); return line.length > 60 ? `${line.slice(0, 57)}…` : line; };
+/** One step of a plan in plain words. */
+export const describeAction = (action: AssistantAction): string => {
+    switch (action.type) {
+        case 'create_project': return `create project “${action.text}”`;
+        case 'create_flow': return `add a flow map “${firstLine(action.text)}”`;
+        case 'add_task': return `add task “${action.text}”`;
+        case 'add_reminder': return `remind “${action.text}” on ${action.date} ${action.time}`;
+        case 'add_event': return `schedule “${action.text}” on ${action.date} ${action.time}`;
+        case 'complete_task': return 'complete a task';
+        case 'reopen_task': return 'reopen a task';
+        case 'edit_task': return `rename a task to “${action.text}”`;
+        case 'delete_task': return 'delete a task';
+        case 'write': return `add to the writing: “${firstLine(action.text)}”`;
+        case 'add_page': return `add writing page “${firstLine(action.text)}”`;
+        case 'add_note': return `add quick note “${firstLine(action.text)}”`;
+        case 'add_timeline': return 'add timeline notes';
+        case 'rename_project': return `rename the project to “${action.text}”`;
+        case 'set_stage': return `move the project to ${({ idea: 'Idea', planning: 'Planning', executing: 'In progress', completed: 'Done' } as Record<string, string>)[action.text.trim().toLowerCase()] || action.text}`;
+        case 'set_flag': return `mark the project ${action.text}`;
+        case 'add_goal': return `add goal “${action.text.split('|')[0].trim()}”`;
+        case 'update_goal': return `update goal progress to ${action.text}`;
+        case 'log_progress': return `log progress${action.date ? ` for ${action.date}` : ' for today'}`;
+        case 'move_to_folder': return action.text.trim() ? `move the project to folder “${action.text}”` : 'take the project out of its folder';
+        case 'create_folder': return `create folder “${action.text}”`;
+        case 'rename_folder': return `rename a folder to “${action.text}”`;
+        case 'arrange_flow': return `arrange the flow map ${action.text}ly`;
+        case 'set_layout': return `switch the layout to ${action.text}`;
+        case 'open_screen': return `open ${action.text}`;
+        default: return 'open the project';
+    }
+};
 
 const needsTarget = (action: AssistantAction, what: string) => { if (!action.taskId.trim()) throw new Error(`Choose which ${what} to change.`); return action.taskId.trim(); };
 const needsText = (action: AssistantAction, what: string, limit = 200) => {
@@ -155,7 +188,7 @@ export function planAssistantActions(project: CanvasData, calendar: Record<strin
         // Views are applied by the caller, not stored in the project.
         if (VIEW_ACTIONS.includes(action.type)) continue;
         if (typeof action.text !== 'string' || action.text.length > (LONG_TEXT_ACTIONS.includes(action.type) ? ASSISTANT_TEXT_LIMIT : action.type === 'create_flow' ? 2500 : 1000)) throw new Error('This change is too long. Ask for a shorter one.');
-        if (['add_task', 'add_reminder'].includes(action.type) && (typeof action.text !== 'string' || !action.text.trim() || action.text.length > 1000)) throw new Error('Invalid task title.');
+        if (['add_task', 'add_reminder', 'add_event'].includes(action.type) && (typeof action.text !== 'string' || !action.text.trim() || action.text.length > 1000)) throw new Error('Invalid task title.');
         if (action.type === 'open_project') openProject = true;
         if (action.type === 'create_flow') {
             const items = parseFlowOutline(action.text);
@@ -284,11 +317,11 @@ export function planAssistantActions(project: CanvasData, calendar: Record<strin
             const result = arrangeFlow(nodes, edges, orientation as 'horizontal' | 'vertical');
             nodes = result.nodes; edges = result.edges; edited = true;
         }
-        if (action.type === 'add_reminder') {
-            if (!/^\d{4}-\d{2}-\d{2}$/.test(action.date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(action.time)) throw new Error('Invalid reminder date or time.');
+        if (action.type === 'add_reminder' || action.type === 'add_event') {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(action.date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(action.time)) throw new Error('Invalid date or time.');
             const time = new Date(`${action.date}T${action.time}`);
             const [year, month, day] = action.date.split('-').map(Number);
-            if (!Number.isFinite(time.getTime()) || time.getFullYear() !== year || time.getMonth() + 1 !== month || time.getDate() !== day || time.getHours() !== Number(action.time.slice(0, 2)) || time.getMinutes() !== Number(action.time.slice(3)) || time.getTime() <= now) throw new Error('Reminder time has passed or does not exist in your timezone. Ask for a future time.');
+            if (!Number.isFinite(time.getTime()) || time.getFullYear() !== year || time.getMonth() + 1 !== month || time.getDate() !== day || time.getHours() !== Number(action.time.slice(0, 2)) || time.getMinutes() !== Number(action.time.slice(3)) || time.getTime() <= now) throw new Error('This time has passed or does not exist in your timezone. Ask for a future time.');
             const event = { id: makeId(), time: action.time, task: action.text.trim(), completed: false };
             events[action.date] = [...(events[action.date] || []), event].sort((a, b) => a.time.localeCompare(b.time));
             undo.reminders.push({ date: action.date, event });
