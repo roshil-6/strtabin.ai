@@ -21,13 +21,16 @@ import AssistantLiveVoice from './AssistantLiveVoice';
 import AssistantReminders from './AssistantReminders';
 import { reminderRequest, type ReminderStatus } from '../services/assistantReminders';
 import type { LiveVoiceClient } from '../lib/liveVoiceClient';
+import { sashaBridge, type SashaResult } from '../lib/sashaBridge';
 import type { AssistantScreen, VoiceDecision } from '../lib/voiceProtocol';
 import './PersonalAssistant.css';
 import { projectBoardPatch } from '../lib/boardOperations';
-import { planAssistantActions, planWorkspaceActions, undoAssistantActions, undoWorkspaceActions, WORKSPACE_ACTIONS, VIEW_ACTIONS, type AssistantAction, type AssistantUndo } from '../lib/assistantActions';
+import { describeAction, planAssistantActions, planWorkspaceActions, undoAssistantActions, undoWorkspaceActions, WORKSPACE_ACTIONS, VIEW_ACTIONS, type AssistantAction, type AssistantUndo } from '../lib/assistantActions';
 
-type Message = { id: string; role: 'user' | 'assistant'; text: string; actions?: AssistantAction[]; undo?: AssistantUndo; after?: string; projectId?: string; applied?: boolean };
-type ApplyResult = { status: 'applied' | 'failed' | 'cancelled'; summary?: string; reason?: string; executed: boolean };
+type Message = { id: string; role: 'user' | 'assistant'; text: string; actions?: AssistantAction[]; undo?: AssistantUndo; after?: string; projectId?: string; applied?: boolean;
+    /** Suggested in a chat: it works on its own project and leaves this conversation alone. */
+    chat?: boolean };
+type ApplyResult = SashaResult;
 const PROJECT_SCREENS = new Set(['overview', 'writing', 'flow', 'tasks', 'timeline']);
 /** Route for a screen Sasha may open; project screens need a project id. */
 function screenPath(screen: string, projectId: string) {
@@ -50,36 +53,6 @@ function screenPath(screen: string, projectId: string) {
         default: return null;
     }
 }
-const firstLine = (text: string) => { const line = text.trim().split('\n')[0].replace(/^#+\s*/, ''); return line.length > 60 ? `${line.slice(0, 57)}…` : line; };
-const describeAction = (action: AssistantAction): string => {
-    switch (action.type) {
-        case 'create_project': return `create project “${action.text}”`;
-        case 'create_flow': return `add a flow map “${firstLine(action.text)}”`;
-        case 'add_task': return `add task “${action.text}”`;
-        case 'add_reminder': return `remind “${action.text}” on ${action.date} ${action.time}`;
-        case 'complete_task': return 'complete a task';
-        case 'reopen_task': return 'reopen a task';
-        case 'edit_task': return `rename a task to “${action.text}”`;
-        case 'delete_task': return 'delete a task';
-        case 'write': return `add to the writing: “${firstLine(action.text)}”`;
-        case 'add_page': return `add writing page “${firstLine(action.text)}”`;
-        case 'add_note': return `add quick note “${firstLine(action.text)}”`;
-        case 'add_timeline': return 'add timeline notes';
-        case 'rename_project': return `rename the project to “${action.text}”`;
-        case 'set_stage': return `move the project to ${({ idea: 'Idea', planning: 'Planning', executing: 'In progress', completed: 'Done' } as Record<string, string>)[action.text.trim().toLowerCase()] || action.text}`;
-        case 'set_flag': return `mark the project ${action.text}`;
-        case 'add_goal': return `add goal “${action.text.split('|')[0].trim()}”`;
-        case 'update_goal': return `update goal progress to ${action.text}`;
-        case 'log_progress': return `log progress${action.date ? ` for ${action.date}` : ' for today'}`;
-        case 'move_to_folder': return action.text.trim() ? `move the project to folder “${action.text}”` : 'take the project out of its folder';
-        case 'create_folder': return `create folder “${action.text}”`;
-        case 'rename_folder': return `rename a folder to “${action.text}”`;
-        case 'arrange_flow': return `arrange the flow map ${action.text}ly`;
-        case 'set_layout': return `switch the layout to ${action.text}`;
-        case 'open_screen': return `open ${action.text}`;
-        default: return 'open the project';
-    }
-};
 const describePlan = (actions: AssistantAction[]) => actions.map(describeAction);
 /** Everything an approved plan can change, to detect later edits before an undo. */
 const fingerprint = (project: unknown, calendar: unknown, workspace: { folders: unknown; dailyExecutionLogs: unknown }, undo?: AssistantUndo) => {
@@ -136,6 +109,8 @@ function AssistantSession({ fullPage }: {fullPage:boolean}) {
     const request = useRef<AbortController | null>(null);
     const locked = useRef(false);
     const actionLock = useRef(false);
+    /** Plans applied from chats, kept so they can be undone. */
+    const chatPlans = useRef<Message[]>([]);
     const alive = useRef(true);
     const end = useRef<HTMLDivElement>(null);
     const launcher = useRef<HTMLButtonElement>(null);
@@ -344,7 +319,9 @@ function AssistantSession({ fullPage }: {fullPage:boolean}) {
         return true;
     };
     const apply = async (message: Message, undoing = false): Promise<ApplyResult> => {
-        if (!ready || actionLock.current || (!undoing && message.applied) || busy) return { status: 'failed', executed: false, reason: message.applied ? 'This plan was already applied.' : 'Sasha is busy. Try again in a moment.' };
+        const fromChat = !!message.chat;
+        const track = (change: (messages: Message[]) => Message[]) => { if (fromChat) chatPlans.current = change(chatPlans.current); else setMessages(change); };
+        if ((!fromChat && (!ready || busy)) || actionLock.current || (!undoing && message.applied)) return { status: 'failed', executed: false, reason: message.applied ? 'This plan was already applied.' : 'Sasha is busy. Try again in a moment.' };
         actionLock.current = true; setApplying(true); setError('');
         try {
             let id = message.projectId || '';
@@ -357,15 +334,15 @@ function AssistantSession({ fullPage }: {fullPage:boolean}) {
                 if (!knownProject(target)) throw new Error('That project is not in your list. Pick it in the project menu.');
                 await loadProject(target);
                 id = target; switched = projects.find(item => item.id === target)?.name || 'the project';
-                setProjectId(id);
-                setMessages(previous => previous.map(item => item.id === message.id ? { ...item, projectId: id } : item));
+                if (!fromChat) setProjectId(id);
+                track(previous => previous.map(item => item.id === message.id ? { ...item, projectId: id } : item));
             }
             const creation = actions.find(action => action.type === 'create_project');
             if (creation && !undoing) {
                 if (actions[0] !== creation || actions.filter(action => action.type === 'create_project').length !== 1 || !creation.text.trim() || creation.text.length > 200) throw new Error('Create one named project first, then its contents.');
                 const token = await getToken(); if (!token) throw new Error('Sign in again.');
                 // Disable retries before a network write: a lost response must not create a duplicate project.
-                setMessages(previous => previous.map(item => item.id === message.id ? {...item,applied:true} : item));
+                track(previous => previous.map(item => item.id === message.id ? {...item,applied:true} : item));
                 const teams = await workspaceService.getWorkspaces(token);
                 const teamId = Number(creation.taskId.trim()) || 0;
                 let workspace = teamId
@@ -377,34 +354,47 @@ function AssistantSession({ fullPage }: {fullPage:boolean}) {
                 const result = await workspaceService.createProject(workspace.id,{title:creation.text.trim(),type:'strategy'},token);
                 id = `proj_${result.project.id}`; created = result.project.title;
                 setCloudProjects(previous => [...previous,result.project]);
-                setProjectId(id);
-                setMessages(previous => previous.map(item => item.id === message.id ? {...item,projectId:id} : item));
+                if (!fromChat) setProjectId(id);
+                track(previous => previous.map(item => item.id === message.id ? {...item,projectId:id} : item));
                 actions = actions.slice(1);
                 if (!actions.length) {
                     const summary = `Created “${created}” in ${teamId ? `the group “${workspace.name}”` : 'your private workspace'}. It is now selected.`;
-                    setMessages(previous => [...previous,{id:crypto.randomUUID(),role:'assistant',text:`${summary} Ask me to add a flow map or tasks.`}]);
+                    track(previous => [...previous,{id:crypto.randomUUID(),role:'assistant',text:`${summary} Ask me to add a flow map or tasks.`}]);
                     voice.current?.updateContext(summary);
-                    return { status: 'applied', executed: true, summary };
+                    return { status: 'applied', executed: true, summary, created: { id, name: created } };
                 }
                 // The rest of the plan targets the new project; load it before planning.
                 await hydrateNewProject(id, userId, await getToken());
             }
-            // Folder changes and navigation work without a selected project.
-            if (!id && !undoing && actions.length && actions.every(action => WORKSPACE_ACTIONS.includes(action.type))) {
-                const state = useStore.getState();
-                const planned = planWorkspaceActions(state, actions, Date.now(), () => crypto.randomUUID());
-                setMessages(previous => previous.map(item => item.id === message.id ? { ...item, applied: true } : item));
-                useStore.setState({ folders: planned.folders });
+            const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+            const reminders = actions.flatMap((action, index) => action.type === 'add_reminder' ? [{ id: `${message.id}_${index}`, title: action.text, projectId: id, date: action.date, time: action.time, timezone, repeat: action.repeat || 'once' }] : []);
+            // Folder changes, reminders and navigation work without a selected project.
+            if (!id && undoing && message.undo) {
+                if (message.undo.serverReminderIds?.length) await reminderRequest('/batch/remove', await getToken(), 'DELETE', { ids: message.undo.serverReminderIds });
+                useStore.setState({ folders: undoWorkspaceActions(useStore.getState(), message.undo).folders });
+                track(previous => [...previous.map(item => item.id === message.id ? { ...item, undo: undefined } : item), { id: crypto.randomUUID(), role: 'assistant', text: 'Undid the approved changes.' }]);
+                return { status: 'applied', executed: true, summary: 'Undid the approved changes.' };
+            }
+            if (!id && !undoing && actions.length && actions.every(action => action.type === 'add_reminder' || WORKSPACE_ACTIONS.includes(action.type))) {
+                const rest = actions.filter(action => action.type !== 'add_reminder');
+                const planned = rest.length ? planWorkspaceActions(useStore.getState(), rest, Date.now(), () => crypto.randomUUID()) : null;
+                const undo: AssistantUndo = planned?.undo || { addedTaskIds: [], completedTaskIds: [], reminders: [] };
+                if (reminders.length) {
+                    await reminderRequest('/batch', await getToken(), 'POST', { items: reminders });
+                    undo.serverReminderIds = reminders.map(item => item.id);
+                }
+                track(previous => previous.map(item => item.id === message.id ? { ...item, applied: true, ...(reminders.length || undo.folders ? { undo } : {}) } : item));
+                if (planned) useStore.setState({ folders: planned.folders });
                 const views = runViewActions(actions, '');
                 const done = describePlan(actions.filter(action => !VIEW_ACTIONS.includes(action.type)));
-                const confirmation = [done.length ? `Done: ${done.join('; ')}.` : '', ...views].filter(Boolean).join(' ') || 'Opened.';
-                setMessages(previous => [...previous, { id: crypto.randomUUID(), role: 'assistant', text: confirmation }]);
+                const confirmation = [done.length ? `Done: ${done.join('; ')}.` : '', reminders.length ? 'Turn on this device in Reminders to be notified in the background.' : '', ...views].filter(Boolean).join(' ') || 'Opened.';
+                track(previous => [...previous, { id: crypto.randomUUID(), role: 'assistant', text: confirmation }]);
                 voice.current?.updateContext(confirmation);
                 return { status: 'applied', executed: true, summary: confirmation };
             }
             const nameOf = (value: string) => projects.find(item => item.id === value)?.name || 'another project';
             if (!id) throw new Error('This plan was made before a project was selected. Pick the project (or name it) and ask again.');
-            if (!created && !switched && id !== projectId) throw new Error(`This plan was for “${nameOf(id)}”, but ${projectId ? `“${nameOf(projectId)}”` : 'no project'} is selected now. Switch back or ask again.`);
+            if (!fromChat && !created && !switched && id !== projectId) throw new Error(`This plan was for “${nameOf(id)}”, but ${projectId ? `“${nameOf(projectId)}”` : 'no project'} is selected now. Switch back or ask again.`);
             if (!isProjectFetchedFromServer(id, userId)) await loadProject(id);
             if (!created && /^proj_\d+$/.test(id)) await workspaceService.getProjectCanvas(Number(id.slice(5)), await getToken());
             if (!alive.current) return { status: 'failed', executed: Boolean(created), reason: 'Sasha closed before finishing.' };
@@ -421,16 +411,15 @@ function AssistantSession({ fullPage }: {fullPage:boolean}) {
                 const currentProject = current.canvases[id];
                 if (!currentProject) throw new Error('Project no longer exists.');
                 const reverted = undoAssistantActions(currentProject, current.projectCalendarEvents[id] || {}, message.undo);
-                setMessages(previous => previous.map(item => item.id === message.id ? { ...item, undo: undefined } : item));
+                track(previous => previous.map(item => item.id === message.id ? { ...item, undo: undefined } : item));
                 useStore.setState({ ...projectBoardPatch(useStore.getState(), id, reverted.project), canvases: { ...useStore.getState().canvases, [id]: reverted.project }, projectCalendarEvents: { ...useStore.getState().projectCalendarEvents, [id]: reverted.calendar }, ...undoWorkspaceActions(useStore.getState(), message.undo) });
                 for (const { date, event } of message.undo.reminders) NotificationManager.cancelNotification(event.task, event.time, date, `${id}:${event.id}`);
-                setMessages(previous => [...previous, { id: crypto.randomUUID(), role: 'assistant', text: 'Undid the approved changes.' }]);
+                track(previous => [...previous, { id: crypto.randomUUID(), role: 'assistant', text: 'Undid the approved changes.' }]);
                 return { status: 'applied', executed: true, summary: 'Undid the approved changes.' };
             }
             const views = actions.filter(action => VIEW_ACTIONS.includes(action.type));
             const localActions = actions.filter(action => action.type !== 'add_reminder' && !VIEW_ACTIONS.includes(action.type));
             const planned = localActions.length ? planAssistantActions(project, calendar, localActions, Date.now(), () => crypto.randomUUID(), state) : { project, calendar, openProject: false, undo: { addedTaskIds: [], completedTaskIds: [], reminders: [] } as AssistantUndo, folders: state.folders, logs: state.dailyExecutionLogs };
-            const reminders = actions.flatMap((action, index) => action.type === 'add_reminder' ? [{ id: `${message.id}_${index}`, title: action.text, projectId: id, date: action.date, time: action.time, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, repeat: action.repeat || 'once' }] : []);
             if (reminders.length) {
                 await reminderRequest('/batch', await getToken(), 'POST', { items: reminders });
                 planned.undo.serverReminderIds = reminders.map(item => item.id);
@@ -439,20 +428,20 @@ function AssistantSession({ fullPage }: {fullPage:boolean}) {
             if (!alive.current) return { status: 'failed', executed: reminders.length > 0 || teamDone.length > 0, reason: 'Sasha closed before finishing.' };
             // Avoid overwriting edits made elsewhere while the reminder save was in flight.
             if (useStore.getState().canvases[id] !== project || useStore.getState().projectCalendarEvents[id] !== state.projectCalendarEvents[id]) {
-                setMessages(previous => previous.map(item => item.id === message.id ? { ...item, applied: true } : item));
+                track(previous => previous.map(item => item.id === message.id ? { ...item, applied: true } : item));
                 throw new Error('Project changed during approval. Saved reminders appear under Reminders; local task changes were not applied. Ask again for task edits.');
             }
             // Disable reapplication before committing, including when browser persistence fails after mutation.
-            setMessages(previous => previous.map(item => item.id === message.id ? { ...item, applied: true, undo: planned.undo, after: fingerprint(planned.project, planned.calendar, { folders: planned.folders, dailyExecutionLogs: planned.logs }, planned.undo) } : item));
+            track(previous => previous.map(item => item.id === message.id ? { ...item, applied: true, undo: planned.undo, after: fingerprint(planned.project, planned.calendar, { folders: planned.folders, dailyExecutionLogs: planned.logs }, planned.undo) } : item));
             useStore.setState({ ...projectBoardPatch(useStore.getState(), id, planned.project), canvases: { ...useStore.getState().canvases, [id]: planned.project }, projectCalendarEvents: { ...useStore.getState().projectCalendarEvents, [id]: planned.calendar }, folders: planned.folders, dailyExecutionLogs: planned.logs });
             for (const { date, event } of planned.undo.reminders) NotificationManager.scheduleNotification(event.task, event.time, date, `${id}:${event.id}`);
             const viewNotes = runViewActions(views, id);
             if (views.some(action => action.type === 'open_screen')) { /* runViewActions opened the screen */ }
             // A new project with a flow map lands on the flow, so the result is visible right away.
-            else if (created && actions.some(action => action.type === 'create_flow')) openScreen('flow', id);
-            else if (planned.openProject || created) navigate(`/strategy/${encodeURIComponent(id)}`);
+            else if (created && !fromChat && actions.some(action => action.type === 'create_flow')) openScreen('flow', id);
+            else if (planned.openProject || (created && !fromChat)) navigate(`/strategy/${encodeURIComponent(id)}`);
             const done = describePlan(actions.filter(action => !VIEW_ACTIONS.includes(action.type) && !(teamDone.length && action.type === 'set_stage')));
-            const changed = reminders.length || planned.project !== project || planned.undo.folders || planned.undo.logs || teamDone.length;
+            const changed = reminders.length || planned.undo.reminders.length || planned.project !== project || planned.undo.folders || planned.undo.logs || teamDone.length;
             const confirmation = switched && !changed ? `Now working on “${switched}”. I can read its writing, flow and tasks — ask me to build its flow or plan next steps.` : (created ? `Created “${created}” and applied ${done.length} step${done.length === 1 ? '' : 's'}. ` : '') + (reminders.length
                 ? 'Saved the approved reminders to your account. Enable this device in Reminders for background notifications. Approved task changes use the normal project save queue.'
                 : changed
@@ -460,18 +449,50 @@ function AssistantSession({ fullPage }: {fullPage:boolean}) {
                     : 'Opened your project.');
             const team = teamDone.length ? ` ${teamDone.join('; ')}: saved for everyone in the group. Undo here does not reverse that.` : '';
             const fullConfirmation = [confirmation + team, ...viewNotes].join(' ').trim();
-            setMessages(previous => [...previous, { id: crypto.randomUUID(), role: 'assistant', text: fullConfirmation }]);
+            track(previous => [...previous, { id: crypto.randomUUID(), role: 'assistant', text: fullConfirmation }]);
             if (switched) voice.current?.updateContext(`${fullConfirmation}\n${await buildContext(id).catch(() => '')}`);
             else voice.current?.updateContext(fullConfirmation + '\nCurrent project tasks: ' + JSON.stringify(planned.project.todos));
-            if (readAloud && !voiceActive && !wakeActive) speak(fullConfirmation);
-            return { status: 'applied', executed: true, summary: fullConfirmation.startsWith('Done:') ? fullConfirmation : `${fullConfirmation} Done: ${done.join('; ') || 'navigation'}.` };
+            if (!fromChat && readAloud && !voiceActive && !wakeActive) speak(fullConfirmation);
+            return { status: 'applied', executed: true, summary: fullConfirmation.startsWith('Done:') ? fullConfirmation : `${fullConfirmation} Done: ${done.join('; ') || 'navigation'}.`, ...(created ? { created: { id, name: created } } : {}) };
         } catch (cause) {
             const reason = cause instanceof Error ? cause.message : 'Could not apply these changes.';
-            setError(cause instanceof Error ? `Could not finish: ${reason} Check your project before trying again.` : reason);
+            if (!fromChat) setError(cause instanceof Error ? `Could not finish: ${reason} Check your project before trying again.` : reason);
             return { status: 'failed', executed: false, reason };
         }
         finally { actionLock.current = false; setApplying(false); }
     };
+    const chatContext = async (id: string, shared: boolean) => {
+        const project = id && (knownProject(id) || /^proj_\d+$/.test(id)) ? id : '';
+        if (project) await loadProject(project);
+        if (!shared) return buildContext(knownProject(project) ? project : '');
+        // Other people read this answer: leave out private projects, folders, reminders, calendar and daily logs.
+        const now = new Date(), timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        const saved = useStore.getState().canvases[project];
+        if (!saved) return `Local time: ${now.toString()}\nTimezone: ${timezone}\n\nNo project is connected to this chat.`;
+        const team = teamOf(project, await loadTeams().catch(() => [] as TeamSnapshot[]));
+        return buildAssistantContext(saved, { projectCalendarEvents: {}, dailyExecutionLogs: {} }, { now, timezone, reminders: [], teams: team ? [team] : [] });
+    };
+    // Chats use this same session, so there is one way to plan, apply and undo.
+    useEffect(() => {
+        const planned = (id: string) => chatPlans.current.find(item => item.id === id);
+        sashaBridge.current = {
+            context: chatContext,
+            apply: plan => {
+                const message: Message = { id: plan.id, role: 'assistant', text: plan.reply, actions: plan.actions, projectId: plan.projectId, chat: true };
+                chatPlans.current = [...chatPlans.current.filter(item => item.id !== plan.id && item.actions), message];
+                return apply(message);
+            },
+            undo: async id => { const plan = planned(id); return plan?.undo ? apply(plan, true) : { status: 'failed', executed: false, reason: 'This can no longer be undone here.' }; },
+            canUndo: id => !!planned(id)?.undo,
+            // Reminders only touch the user's own account, even in a chat about a shared project.
+            mayApply: (actions, target) => autoApply && (actions.every(action => action.type === 'add_reminder') || canAutoApply(actions, target)),
+            view: (actions, target) => { runViewActions(actions, target); },
+            openReminders: () => { setTab('reminders'); setOpen(true); },
+            remaining: () => access?.remaining ? { left: access.remaining.chat, limit: limits.chat } : null,
+            setRemaining: left => setAccess(previous => previous && { ...previous, remaining: { chat: left, voice: previous.remaining?.voice ?? limits.voice } }),
+        };
+    });
+    useEffect(() => () => { sashaBridge.current = null; }, []);
     const cancelPlan = (messageId: string) => {
         setMessages(previous => previous.map(item => item.id === messageId ? { ...item, actions: [] } : item));
         setPendingVoiceId(current => current === messageId ? '' : current);

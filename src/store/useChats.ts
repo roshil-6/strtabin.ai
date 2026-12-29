@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { io, type Socket } from 'socket.io-client';
 import { API_BASE_URL } from '../constants';
-import { chatTime, previewText } from '../lib/chatFormat';
+import { chatTime, mentionsSasha, messageMeta, previewText } from '../lib/chatFormat';
 import { mergeChatMessages } from '../lib/mergeChatMessages';
 import { chatService, type Chat, type ChatUser, type Message } from '../services/chatService';
 import { workspaceService, type Invitation } from '../services/workspaceService';
@@ -34,6 +34,10 @@ type ChatState = {
     pending: Record<number, PendingMessage[]>;
     drafts: Record<number, string>;
     typing: Record<number, { userId: number; at: number }>;
+    /** Chats where Sasha is writing an answer. */
+    thinking: Record<number, boolean>;
+    /** Shows a new or changed message right away. */
+    putMessage: (chatId: number, message: Message) => void;
     selectedProject: Record<number, string>;
     activeId: number | null;
     dock: Dock | null;
@@ -141,6 +145,8 @@ export const useChats = create<ChatState>((set, get) => {
             if (item.previewUrl) setTimeout(() => URL.revokeObjectURL(item.previewUrl!), 30_000);
             addMessages(chatId, [message]);
             if (message.id > (counted.get(chatId) || 0)) { counted.set(chatId, message.id); showLatest(chatId, message); }
+            const replied = item.options.replyToId && get().threads[chatId]?.items.find(entry => entry.id === item.options.replyToId);
+            if (item.type === 'text' && (mentionsSasha(item.content) || (replied && messageMeta(replied.metadata).sasha))) void import('./useChatSasha').then(({ useChatSasha }) => useChatSasha.getState().ask(chatId, { messageId: message.id }));
         } catch (error) {
             setPending(chatId, items => items.map(entry => entry.tempId === tempId ? { ...entry, failed: messageOf(error, 'Not sent.') } : entry));
         }
@@ -148,13 +154,14 @@ export const useChats = create<ChatState>((set, get) => {
 
     return {
         me: null, myself: null, editingProfile: false, chats: [], contacts: [], invitations: [], status: 'idle', error: '', threads: {}, pending: {}, drafts: {}, typing: {},
-        selectedProject: {}, activeId: null, dock: storedDock(), dockOpen: true, textSize: storedTextSize(),
+        thinking: {}, selectedProject: {}, activeId: null, dock: storedDock(), dockOpen: true, textSize: storedTextSize(),
         setTextSize: size => {
             const textSize = clampSize(size);
             try { localStorage.setItem(TEXT_KEY, String(textSize)); } catch { /* Only this visit remembers it. */ }
             set({ textSize });
         },
         token: () => getToken(),
+        putMessage: (chatId, message) => { addMessages(chatId, [message]); if (message.id > (counted.get(chatId) || 0)) { counted.set(chatId, message.id); showLatest(chatId, message); } },
         setEditingProfile: editingProfile => set({ editingProfile }),
         updatePerson: person => set(state => {
             const patch = (item: ChatUser) => item.id === person.id ? { ...item, ...person } : item;
@@ -183,6 +190,10 @@ export const useChats = create<ChatState>((set, get) => {
                 });
                 current.on('chat:message', ({ chatId, message }: { chatId: number; message: Message }) => receive(chatId, message));
                 current.on('chat:created', ({ chat }: { chat: Chat }) => { if (chat?.id) void get().refreshChat(chat.id); });
+                current.on('chat:sasha', ({ chatId, thinking }: { chatId: number; thinking: boolean }) => set(state => ({ thinking: { ...state.thinking, [chatId]: thinking } })));
+                current.on('chat:message-updated', ({ chatId, message }: { chatId: number; message: Message }) => { if (get().threads[chatId]) addMessages(chatId, [message]); });
+                // A lost connection could also lose "Sasha is done".
+                current.on('disconnect', () => set({ thinking: {} }));
                 current.on('profile:updated', (person: Omit<ChatUser, 'email'>) => get().updatePerson(person));
                 current.on('chat:invited', () => { void get().reload(); });
                 current.on('chat:updated', ({ chatId }: { chatId: number }) => { void get().refreshChat(chatId); });
@@ -348,7 +359,7 @@ export const useChats = create<ChatState>((set, get) => {
 });
 
 export const personName = (person?: Pick<ChatUser, 'username' | 'email'> | null) => person?.username || person?.email || 'Someone';
-export const quoteOf = (message: Message, me: number | null) => ({ sender: message.sender_id === me ? 'You' : message.sender_username || 'Someone', text: previewText(message.type, message.content, message.metadata) });
+export const quoteOf = (message: Message, me: number | null) => ({ sender: messageMeta(message.metadata).sasha ? 'Sasha' : message.sender_id === me ? 'You' : message.sender_username || 'Someone', text: previewText(message.type, message.content, message.metadata) });
 export const isPrivateChat = (chat: Chat) => chat.type === 'group' && !chat.shared && (chat.participants?.length || 0) <= 1;
 export const chatTitle = (chat: Chat) => chat.type === 'direct' ? personName(chat.otherUser) : chat.name || 'Chat';
 /** The chat to show for a project: the one it was opened from, then a private chat, then any group. */

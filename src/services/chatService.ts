@@ -1,3 +1,4 @@
+import type { AssistantAction } from '../lib/assistantActions';
 import type { WritingPage } from '../lib/writingPages';
 /**
  * Chat API client
@@ -13,7 +14,7 @@ async function fetchWithAuth(path: string, options: RequestInit = {}, token: str
   if (token) headers['Authorization'] = `Bearer ${token}`;
   const res = await fetch(`${API_BASE_URL}${path}`, { ...options, headers });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Request failed: ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(data.error || `Request failed: ${res.status}`), { code: data.code });
   return data;
 }
 
@@ -206,6 +207,15 @@ export const chatService = {
 
   deleteMessage(chatId: number, messageId: number, token: string | null) {
     return fetchWithAuth(`/api/chats/${chatId}/messages/${messageId}`, { method: 'DELETE' }, token);
+  },
+
+  /** Ask Sasha about your own message, for everyone in the chat, or privately with `ask`. */
+  askSasha(chatId: number, data: { messageId?: number; ask?: string; unread?: number; context: string; projectRef: string; timezone: string }, token: string | null) {
+    return fetchWithAuth(`/api/chats/${chatId}/sasha`, { method: 'POST', body: JSON.stringify(data), signal: AbortSignal.timeout(100_000) }, token) as Promise<{ message?: Message; reply?: string; actions?: AssistantAction[]; views?: AssistantAction[]; remaining?: number }>;
+  },
+
+  markSasha(chatId: number, messageId: number, state: 'applied' | 'open' | 'undone' | 'dismissed' | 'reminded', token: string | null) {
+    return fetchWithAuth(`/api/chats/${chatId}/messages/${messageId}/sasha`, { method: 'PATCH', body: JSON.stringify({ state }) }, token) as Promise<{ message: Message }>;
   },
 
   markRead(chatId: number, token: string | null) {

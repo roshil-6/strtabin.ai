@@ -21,6 +21,7 @@ import OpenAI from 'openai';
 import { createClerkClient } from '@clerk/backend';
 import { registerWorkspaceRoutes } from './routes/workspaces.js';
 import { registerChatRoutes } from './routes/chat.js';
+import { registerChatSashaRoutes } from './routes/chatSasha.js';
 import { getOrCreateUser, getChatWithParticipants } from './db/models.js';
 import { registerChatSocket } from './lib/chatSocket.js';
 import { initDb, isDbReady } from './db/index.js';
@@ -144,6 +145,7 @@ app.use((req, res, next) => {
     if (req.path === '/api/canvas/share') return express.json({ limit: '2mb' })(req, res, next);
     // Team project canvases can also carry board images and report screenshots.
     if (req.path.match(/^\/api\/projects\/\d+\/canvas$/)) return express.json({ limit: '9mb' })(req, res, next);
+    if (/^\/api\/chats\/\d+\/sasha$/.test(req.path)) return express.json({ limit: '160kb' })(req, res, next);
     if (req.path === '/api/me/photo') return express.json({ limit: '400kb' })(req, res, next);
     if (req.path === '/api/personal-workspace') return express.json({ limit: '9mb' })(req, res, next);
     express.json({ limit: '50kb' })(req, res, next);
@@ -681,6 +683,7 @@ registerBillingRoutes(app);
 registerPersonalWorkspaceRoutes(app);
 registerMcpInboxRoutes(app);
 registerAssistantRoutes(app);
+registerChatSashaRoutes(app);
 registerReminderRoutes(app);
 
 // ─── 404 handler ──────────────────────────────────────────────────────────

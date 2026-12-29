@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState, type Keyboard
 import { FileText, FolderPlus, GitBranch, Image as ImageIcon, Layout, Mic, Package, Plus, SendHorizontal, ScanText, Trash2, Type, X } from 'lucide-react';
 import type { Message } from '../../services/chatService';
 import { quoteOf, useChats } from '../../store/useChats';
-import { commandSuggestions, durationLabel, parseCommand, type ChatCommand } from '../../lib/chatFormat';
+import { commandSuggestions, durationLabel, parseCommand, sashaMentionStart, type ChatCommand } from '../../lib/chatFormat';
 import { draftIsEmpty, draftPlainText, messageFromDraft } from '../../lib/chatWriting';
 import { foldSplit, joinSplit, NEW_SPLIT, readSplit, type WritingSplit } from '../../lib/writingSplit';
 import BranchForm from '../BranchForm';
@@ -21,8 +21,8 @@ const MAX_FILE = 10 * 1024 * 1024;
 const MAX_TEXT = 10_000;
 const DOCUMENTS = '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.md,.mp3,.wav,.m4a,.ogg,.mp4,.webm';
 
-export default function ChatComposer({ chatId, compact, reply, clearReply, onCommand, onProject, onCapsule, onSent }: {
-    chatId: number; compact?: boolean; reply: Message | null; clearReply: () => void; onCommand: (command: ChatCommand) => Promise<boolean>; onProject: () => void; onCapsule: () => void; onSent: () => void;
+export default function ChatComposer({ chatId, compact, focusKey, reply, clearReply, onCommand, onProject, onCapsule, onSent }: {
+    chatId: number; compact?: boolean; focusKey: number; reply: Message | null; clearReply: () => void; onCommand: (command: ChatCommand) => Promise<boolean>; onProject: () => void; onCapsule: () => void; onSent: () => void;
 }) {
     const text = useChats(state => state.drafts[chatId] || '');
     const me = useChats(state => state.me);
@@ -48,6 +48,7 @@ export default function ChatComposer({ chatId, compact, reply, clearReply, onCom
     const documents = useRef<HTMLInputElement>(null);
     const menuRoot = useRef<HTMLDivElement>(null);
     const suggestions = commandSuggestions(plain);
+    const mention = !split && sashaMentionStart(plain);
     const selected = Math.min(choice, Math.max(0, suggestions.length - 1));
     const replyOptions = () => reply ? { replyToId: reply.id } : {};
     const sent = () => { clearReply(); onSent(); };
@@ -73,6 +74,9 @@ export default function ChatComposer({ chatId, compact, reply, clearReply, onCom
         document.addEventListener('pointerdown', close); document.addEventListener('keydown', close);
         return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', close); };
     }, [menu]);
+
+    useEffect(() => { if (focusKey) { setPreview(false); focusEnd(); } }, [focusKey]);
+    const pickSasha = () => { setMain(main.replace(/@\w*\s*$/, '@Sasha ')); focusEnd(); };
 
     const addFiles = (files: Iterable<File>) => {
         setMenu(false); setError('');
@@ -117,6 +121,7 @@ export default function ChatComposer({ chatId, compact, reply, clearReply, onCom
         const done = () => { event.preventDefault(); event.stopPropagation(); };
         if (suggestions.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) { done(); setChoice((selected + (event.key === 'ArrowDown' ? 1 : -1) + suggestions.length) % suggestions.length); return; }
         if (suggestions.length && event.key === 'Tab') { done(); pick(selected); return; }
+        if (mention && (event.key === 'Tab' || event.key === 'Enter') && !event.shiftKey) { done(); pickSasha(); return; }
         if (event.key === 'Escape' && reply) { clearReply(); return; }
         if (event.key !== 'Enter') return;
         if (event.ctrlKey || event.metaKey) { done(); void submit(); return; }
@@ -133,6 +138,7 @@ export default function ChatComposer({ chatId, compact, reply, clearReply, onCom
     return <footer className="chat-composer">
         {problem && <p className="chat-error" role="alert">{problem}<button type="button" aria-label="Dismiss" onClick={() => { setError(''); recorder.clearError(); }}><X size={15} /></button></p>}
         {!!suggestions.length && <div className="chat-commands" role="listbox" aria-label="Commands">{suggestions.map((command, index) => <button key={command.name} type="button" role="option" aria-selected={index === selected} onPointerDown={event => event.preventDefault()} onClick={() => pick(index)}><b>/{command.name}</b><span>{command.hint}</span></button>)}</div>}
+        {mention && <div className="chat-commands" role="listbox" aria-label="Mention"><button type="button" role="option" aria-selected onPointerDown={event => event.preventDefault()} onClick={pickSasha}><b>@Sasha</b><span>Summaries, reminders, schedules and project work</span></button></div>}
         {reply && <div className="chat-replying"><div className="chat-quote"><b>{quoteOf(reply, me).sender}</b><span>{quoteOf(reply, me).text}</span></div><button type="button" className="chat-icon" aria-label="Cancel reply" onClick={clearReply}><X size={19} /></button></div>}
         {recorder.seconds !== null ? <div className="chat-compose-row chat-recording">
             <button type="button" className="chat-icon chat-danger" aria-label="Discard recording" onClick={recorder.cancel}><Trash2 size={21} /></button>
@@ -168,7 +174,7 @@ export default function ChatComposer({ chatId, compact, reply, clearReply, onCom
             <div className="chat-field" onKeyDownCapture={onKey} onFocusCapture={event => { if (event.target instanceof HTMLElement && event.target.classList.contains('rich-editor')) lastField.current = event.target; }}
                 onPasteCapture={event => { const files = [...event.clipboardData.files]; if (files.length) { event.preventDefault(); event.stopPropagation(); addFiles(files); } }}>
                 {preview ? empty ? <p className="chat-hint">Nothing to preview yet.</p> : <RichMessage value={text} /> : <>
-                    <WritingDocument value={main} onChange={setMain} inputRef={field} fontSize={window.matchMedia('(pointer: fine)').matches ? textSize : Math.max(16, textSize)} readOnly={false} label="Message" placeholder={compact ? 'Message' : 'Message, or / for commands'} />
+                    <WritingDocument value={main} onChange={setMain} inputRef={field} fontSize={window.matchMedia('(pointer: fine)').matches ? textSize : Math.max(16, textSize)} readOnly={false} label="Message" placeholder={compact ? 'Message' : window.matchMedia('(max-width: 480px)').matches ? 'Message or @Sasha' : 'Message, @Sasha or / for commands'} />
                     {split && <div className="chat-columns">{(['A', 'B'] as const).map(side => <section key={side}>
                         <input aria-label={`Column ${side} heading`} maxLength={100} value={split[`heading${side}`]} onChange={event => setSplit({ [`heading${side}`]: event.target.value.replace(/[<>]/g, '') })} />
                         <RichTextBlock label={`Column ${side}`} placeholder={`Write column ${side}…`} value={split[`content${side}`]} readOnly={false} onChange={value => setSplit({ [`content${side}`]: value })} />

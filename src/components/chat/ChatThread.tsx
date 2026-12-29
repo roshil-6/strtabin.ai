@@ -2,23 +2,26 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@clerk/clerk-react';
 import toast from 'react-hot-toast';
-import { ArrowDown, ArrowLeft, FolderPlus, Info, Loader2, PanelLeftClose, Plus } from 'lucide-react';
+import { ArrowDown, ArrowLeft, FolderPlus, Info, Loader2, PanelLeftClose, Plus, Sparkles } from 'lucide-react';
 import useStore from '../../store/useStore';
 import useModalStore from '../../store/useModalStore';
 import { chatService, type Message } from '../../services/chatService';
 import { chatTitle, isPrivateChat, personName, quoteOf, useChats } from '../../store/useChats';
+import { useChatSasha } from '../../store/useChatSasha';
 import { PROJECT_TOOLS, chatTime, dayLabel, isWritten, messageMeta, toolPath, type ChatCommand, type ProjectTool } from '../../lib/chatFormat';
 import { isTeamProject, listedProjects } from '../../lib/projectVisibility';
 import { isRemoteProject } from '../../hooks/useProjectLoader';
 import { projectIdFromPath } from '../../lib/productTour';
 import ChatCapsuleDialog from '../ChatCapsuleDialog';
 import Select from '../Select';
+import AskSasha from './AskSasha';
 import ChatAvatar from './ChatAvatar';
 import ChatComposer from './ChatComposer';
 import ChatInfo from './ChatInfo';
 import { ChatMessage, PendingBubble } from './ChatMessage';
 import { draftPlainText } from '../../lib/chatWriting';
 import { foldSplit } from '../../lib/writingSplit';
+import { SashaPrivate } from './SashaPlan';
 import ProjectPicker from './ProjectPicker';
 import { addTask, addWriting, projectTitle } from './projectActions';
 
@@ -57,6 +60,13 @@ export default function ChatThread({ chatId, docked = false }: { chatId: number;
     const connected = useChats(state => state.me !== null);
     const textSize = useChats(state => state.textSize);
     const canvases = useStore(state => state.canvases);
+    const asking = useChatSasha(state => state.asking[chatId]);
+    const answer = useChatSasha(state => state.answers[chatId]);
+    const problem = useChatSasha(state => state.problems[chatId]);
+    const thinking = useChats(state => state.thinking[chatId]) || asking;
+    /** Unread messages when the chat was opened, for "Catch me up". */
+    const [missed, setMissed] = useState(0);
+    const [writing, setWriting] = useState(0);
     const [reply, setReply] = useState<Message | null>(null);
     const [panel, setPanel] = useState<'info' | 'project' | 'capsule' | null>(null);
     const [newProject, setNewProject] = useState('');
@@ -81,6 +91,8 @@ export default function ChatThread({ chatId, docked = false }: { chatId: number;
         void store.openThread(chatId);
         return () => { if (useChats.getState().activeId === chatId) useChats.getState().setActive(null); };
     }, [chatId, connected]);
+    const known = !!chat;
+    useEffect(() => { if (known) setMissed(useChats.getState().chats.find(item => item.id === chatId)?.unread || 0); }, [chatId, known]);
     useEffect(() => {
         if (!connected || !thread?.loaded) return;
         const read = () => { if (document.visibilityState === 'visible') useChats.getState().markRead(chatId); };
@@ -98,7 +110,7 @@ export default function ChatThread({ chatId, docked = false }: { chatId: number;
         if (!box) return;
         if (older.current !== null) { box.scrollTop += box.scrollHeight - older.current; older.current = null; }
         else if (follow.current) stick();
-    }, [newest, oldest, pending?.length, typing, thread?.loaded, chat?.id, stick]);
+    }, [newest, oldest, pending?.length, typing, thinking, answer, problem, thread?.loaded, chat?.id, stick]);
     useEffect(() => {
         if (!thread?.loaded) return;
         const timer = setTimeout(() => { settled.current = true; }, 600);
@@ -172,6 +184,13 @@ export default function ChatThread({ chatId, docked = false }: { chatId: number;
         if (!await useModalStore.getState().confirm('Delete this message for everyone?')) return;
         useChats.getState().deleteMessage(chatId, message.id).catch(cause => toast.error(cause instanceof Error ? cause.message : 'Could not delete this message.'));
     }, [chatId]);
+    const onWrite = useCallback((text: string) => {
+        const { drafts, setDraft } = useChats.getState();
+        const draft = (drafts[chatId] || '').trim();
+        setDraft(chatId, !draft || /^@sasha\b/i.test(draft) ? text : `${text}${draft}`);
+        setWriting(count => count + 1);
+    }, [chatId]);
+    const onSasha = useCallback((message: Message) => { setReply(message); onWrite('@Sasha '); }, [onWrite]);
     const onJump = useCallback((id: number) => {
         const target = document.getElementById(`chat-message-${id}`);
         if (!target) { toast('Scroll up to load that message.'); return; }
@@ -188,12 +207,16 @@ export default function ChatThread({ chatId, docked = false }: { chatId: number;
 
     const alone = isPrivateChat(chat), group = chat.type === 'group' && !alone;
     const title = chatTitle(chat);
+    /** A group shows who is in it rather than an icon. */
+    const faces = group ? (chat.participants || []).filter(person => person.id !== me) : [];
     const people = new Map((chat.participants || []).map(person => [person.id, person]));
     const otherReads = (chat.participants || []).filter(person => person.id !== me).map(person => chatTime(person.last_read_at));
     const readUntil = otherReads.length ? Math.min(...otherReads) : 0;
     const subtitle = typing ? `${group ? `${personName(people.get(typing.userId))} is ` : ''}typing…` : alone ? 'Only you' : group ? (chat.participants || []).map(person => person.id === me ? 'You' : personName(person)).join(', ') : 'Tap for contact info';
 
     const command = async (item: ChatCommand): Promise<boolean> => {
+        if (item.type === 'summary') { void useChatSasha.getState().ask(chatId, { ask: 'Summarise this chat.' }); toLatest(); return true; }
+        if (item.type === 'sasha') { useChats.getState().send(chatId, { type: 'text', content: `@Sasha ${item.text}` }); toLatest(); return true; }
         if (item.type === 'project') {
             if (!alone) { setNewProject(item.text); setPanel('project'); return true; }
             const id = useStore.getState().createCanvas(item.text, null);
@@ -225,7 +248,9 @@ export default function ChatThread({ chatId, docked = false }: { chatId: number;
         <div ref={top} className="chat-top"><div className="chat-island">
         <header className="chat-head">
             <button type="button" className="chat-icon chat-back" aria-label="Back to chats" onClick={() => navigate('/chats')}><ArrowLeft size={21} /></button>
-            <button type="button" className="chat-head-main" onClick={() => setPanel('info')}><ChatAvatar photo={chat?.otherUser?.avatar_url} name={title} kind={!group && !alone ? 'person' : group ? 'group' : projects.length ? 'project' : 'section'} size={40} /><span><strong>{title}</strong><small data-typing={!!typing || undefined}>{subtitle}</small></span></button>
+            <button type="button" className="chat-head-main" onClick={() => setPanel('info')}>{faces.length ? <span className="chat-faces" aria-hidden="true">{faces.slice(0, 3).map(person => <ChatAvatar key={person.id} photo={person.avatar_url} name={personName(person)} size={42} />)}</span>
+                : <ChatAvatar photo={chat?.otherUser?.avatar_url} name={title} kind={!group && !alone ? 'person' : group ? 'group' : projects.length ? 'project' : 'section'} size={46} />}<span className="chat-head-text"><strong>{title}</strong><small data-typing={!!typing || undefined}>{subtitle}</small></span></button>
+            <AskSasha chatId={chatId} unread={missed} onWrite={onWrite} />
             {docked ? <button type="button" className="chat-icon" title="Hide chat" aria-label="Hide chat" onClick={() => useChats.getState().setDockOpen(false)}><PanelLeftClose size={19} /></button>
                 : <button type="button" className="chat-icon" title="Chat info" aria-label="Chat info" onClick={() => setPanel('info')}><Info size={20} /></button>}
         </header>
@@ -236,7 +261,7 @@ export default function ChatThread({ chatId, docked = false }: { chatId: number;
                     : nameOf(current) !== title && <strong title={nameOf(current)}>{nameOf(current)}</strong>}
                 {!docked && <nav aria-label={`Open ${nameOf(current)}`}>{PROJECT_TOOLS.map(item => <button key={item.id} type="button" onClick={() => openTool(item.id, current.ref)}>{item.label}</button>)}</nav>}
                 <button type="button" className="chat-icon" title="Add a project" aria-label="Add a project" onClick={() => setPanel('project')}><Plus size={18} /></button>
-            </> : <button type="button" className="chat-text-button" onClick={() => setPanel('project')}><FolderPlus size={16} />Add a project to use writing, flow, tasks and more</button>}
+            </> : <button type="button" className="chat-text-button" onClick={() => setPanel('project')}><FolderPlus size={16} />Add a project</button>}
         </div>}
         </div></div>
         <div ref={scroller} className="chat-messages" onScroll={onScroll} role="log" aria-label="Messages" aria-live="polite" tabIndex={0}>
@@ -244,7 +269,7 @@ export default function ChatThread({ chatId, docked = false }: { chatId: number;
                 {thread?.loadingOlder && <p className="chat-loading"><Loader2 size={18} className="animate-spin" /></p>}
                 {!thread?.loaded && !messages.length && <p className="chat-loading" role="status"><Loader2 size={20} className="animate-spin" /></p>}
                 {thread?.error && <p className="chat-day" role="alert"><span>{thread.error} <button type="button" onClick={() => void useChats.getState().openThread(chatId)}>Try again</button></span></p>}
-                {thread?.loaded && !thread.error && !messages.length && !pending?.length && <div className="chat-welcome"><strong>{alone ? 'Your private space' : `Say hello to ${title}`}</strong><p>{alone ? 'Write ideas, record voice notes, and keep photos and files here. ' : 'Send messages, voice notes, photos and files. '}Type / to add tasks or open your project’s tools.</p></div>}
+                {thread?.loaded && !thread.error && !messages.length && !pending?.length && <div className="chat-welcome"><strong>{alone ? 'Your private space' : `Say hello to ${title}`}</strong><p>{alone ? 'Write ideas, record voice notes, and keep photos and files here. ' : 'Send messages, voice notes, photos and files. '}Type / for tools, or @Sasha to get help.</p></div>}
                 {byDay(messages).map(day => <section key={day.items[0].message.id} className="chat-day-group">
                     <p className="chat-day"><span>{day.label}</span></p>
                     {day.items.map(({ message, index }, position) => {
@@ -252,18 +277,21 @@ export default function ChatThread({ chatId, docked = false }: { chatId: number;
                         const mine = message.sender_id === me;
                         const replied = messageMeta(message.metadata).replyToId || message.reply_to_id;
                         const original = replied ? messages.find(item => item.id === replied) : undefined;
-                        return <ChatMessage key={message.id} message={message} mine={mine} first={!position || previous.sender_id !== message.sender_id || time - before > GROUP_GAP} sender={group && !mine ? people.has(message.sender_id) ? personName(people.get(message.sender_id)) : message.sender_username || 'Someone' : undefined}
-                            read={!alone && readUntil >= time} fresh={!mine && time > openedAt} quoted={replied ? original ? quoteOf(original, me) : { sender: 'Reply', text: 'Earlier message' } : null} hasProject={!!ref}
-                            onReply={setReply} onTask={onTask} onWriting={onWriting} onDelete={onDelete} onJump={onJump} />;
+                        return <ChatMessage key={message.id} message={message} mine={mine} first={!position || previous.sender_id !== message.sender_id || !!messageMeta(previous.metadata).sasha !== !!messageMeta(message.metadata).sasha || time - before > GROUP_GAP} sender={group && !mine ? people.has(message.sender_id) ? personName(people.get(message.sender_id)) : message.sender_username || 'Someone' : undefined}
+                            read={!alone && readUntil >= time} fresh={!mine && time > openedAt} quoted={replied && !(messageMeta(message.metadata).sasha && previous?.id === replied) ? original ? quoteOf(original, me) : { sender: 'Reply', text: 'Earlier message' } : null} hasProject={!!ref}
+                            onReply={setReply} onSasha={onSasha} onTask={onTask} onWriting={onWriting} onDelete={onDelete} onJump={onJump} />;
                     })}
                 </section>)}
                 {pending?.map((item, index) => <PendingBubble key={item.tempId} item={item} chatId={chatId} first={!index && (last?.sender_id !== me || item.createdAt - chatTime(last?.created_at) > GROUP_GAP)} />)}
+                {missed >= 3 && !answer && !problem && !thinking && !alone && <button type="button" className="chat-catchup" onClick={() => { const unread = missed; setMissed(0); void useChatSasha.getState().ask(chatId, { ask: 'Catch me up on the messages marked (new).', unread }); }}><Sparkles size={15} />Catch up on {missed} new messages with Sasha</button>}
+                <SashaPrivate chatId={chatId} />
+                {thinking && <div className="chat-line" data-first><div className="chat-bubble chat-sasha" role="status"><span className="chat-sender"><Sparkles size={14} />Sasha</span><div className="chat-typing" aria-label="Sasha is thinking"><i /><i /><i /></div></div></div>}
                 {typing && <div className="chat-line" data-first><div className="chat-bubble chat-typing" aria-label="Typing"><i /><i /><i /></div></div>}
             </div>
         </div>
         <div ref={bottom} className="chat-bottom">
         {away && <button type="button" className="chat-latest" aria-label="Go to the newest message" onClick={toLatest}><ArrowDown size={20} /></button>}
-        <ChatComposer key={chatId} chatId={chatId} compact={docked} reply={reply} clearReply={() => setReply(null)} onCommand={command} onProject={() => setPanel('project')} onCapsule={() => setPanel('capsule')} onSent={toLatest} />
+        <ChatComposer key={chatId} chatId={chatId} compact={docked} focusKey={writing} reply={reply} clearReply={() => setReply(null)} onCommand={command} onProject={() => setPanel('project')} onCapsule={() => setPanel('capsule')} onSent={toLatest} />
         </div>
         {dragging && <div className="chat-drop"><p>Drop files to send them</p></div>}
         {panel === 'capsule' && <ChatCapsuleDialog chat={chat} choices={capsuleChoices} close={() => setPanel(null)} sent={() => { setPanel(null); void useChats.getState().openThread(chatId).then(toLatest); }} />}

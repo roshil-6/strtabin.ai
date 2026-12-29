@@ -1,12 +1,13 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { AlertCircle, Check, CheckCheck, CheckSquare, ChevronDown, Clock, Copy, Download, FileText, FolderOpen, Loader2, Pause, Play, Reply, Trash2 } from 'lucide-react';
+import { AlertCircle, Check, CheckCheck, CheckSquare, ChevronDown, Clock, Copy, Download, FileText, FolderOpen, Loader2, Pause, Play, Reply, Sparkles, Trash2 } from 'lucide-react';
 import type { Message } from '../../services/chatService';
 import { useChats, type PendingMessage } from '../../store/useChats';
 import { chatTime, clockLabel, durationLabel, formatMessage, isWritten, messageMeta, type MessageMeta } from '../../lib/chatFormat';
 import { draftPlainText } from '../../lib/chatWriting';
 import RichMessage from './RichMessage';
+import { MessagePlan } from './SashaPlan';
 import { loadChatFile } from './chatFiles';
 
 const failed = (cause: unknown) => { toast.error(cause instanceof Error ? cause.message : 'Something went wrong. Try again.'); };
@@ -117,13 +118,15 @@ function Body({ type, content, meta, preview }: { type: string; content: string;
 
 type Props = {
     message: Message; mine: boolean; first: boolean; sender?: string; read: boolean; fresh?: boolean; quoted?: { sender: string; text: string } | null; hasProject: boolean;
-    onReply: (message: Message) => void; onTask: (message: Message) => void; onWriting: (message: Message) => void; onDelete: (message: Message) => void; onJump: (id: number) => void;
+    onReply: (message: Message) => void; onSasha: (message: Message) => void; onTask: (message: Message) => void; onWriting: (message: Message) => void; onDelete: (message: Message) => void; onJump: (id: number) => void;
 };
 
-export const ChatMessage = memo(function ChatMessage({ message, mine, first, sender, read, fresh, quoted, hasProject, onReply, onTask, onWriting, onDelete, onJump }: Props) {
+export const ChatMessage = memo(function ChatMessage({ message, mine: asked, first, sender, read, fresh, quoted, hasProject, onReply, onSasha, onTask, onWriting, onDelete, onJump }: Props) {
     const [menu, setMenu] = useState<'below' | 'above' | null>(null);
     const root = useRef<HTMLDivElement>(null);
     const meta = messageMeta(message.metadata);
+    // Sasha's answers belong to whoever asked, but they are not that person's words.
+    const mine = asked && !meta.sasha;
     useEffect(() => {
         if (!menu) return;
         const close = (event: Event) => { if (!(event instanceof KeyboardEvent) ? !root.current?.contains(event.target as Node) : event.key === 'Escape') setMenu(null); };
@@ -139,18 +142,21 @@ export const ChatMessage = memo(function ChatMessage({ message, mine, first, sen
     };
     const isText = message.type === 'text';
     return <div ref={root} id={`chat-message-${message.id}`} className="chat-line" data-mine={mine || undefined} data-first={first || undefined} data-new={fresh || undefined}>
-        <div className="chat-bubble" data-media={message.type === 'image' || undefined} onContextMenu={event => { if (!window.getSelection()?.toString() && !(event.target as Element).closest('a')) { event.preventDefault(); toggle(); } }}>
-            {first && sender && <span className="chat-sender">{sender}</span>}
+        <div className={meta.sasha ? 'chat-bubble chat-sasha' : 'chat-bubble'} data-media={message.type === 'image' || undefined} onContextMenu={event => { if (!window.getSelection()?.toString() && !(event.target as Element).closest('a')) { event.preventDefault(); toggle(); } }}>
+            {meta.sasha && <span className="chat-sender"><Sparkles size={14} />Sasha</span>}
+            {first && sender && !meta.sasha && <span className="chat-sender">{sender}</span>}
             {quoted && <button type="button" className="chat-quote" onClick={() => onJump(meta.replyToId || message.reply_to_id || 0)}><b>{quoted.sender}</b><span>{quoted.text}</span></button>}
             <Body type={message.type} content={message.content} meta={meta} />
+            {meta.sasha && <MessagePlan message={message} />}
             <span className="chat-stamp"><time dateTime={message.created_at}>{clockLabel(chatTime(message.created_at))}</time>{mine && (read ? <CheckCheck size={15} className="chat-read" aria-label="Read" /> : <Check size={15} aria-label="Sent" />)}</span>
             <button type="button" className="chat-more" aria-label="Message options" aria-haspopup="menu" aria-expanded={!!menu} onClick={toggle}><ChevronDown size={18} /></button>
             {menu && <div className="chat-menu" role="menu" data-place={menu}>
                 <button type="button" role="menuitem" onClick={act(() => onReply(message))}><Reply size={17} />Reply</button>
+                <button type="button" role="menuitem" onClick={act(() => onSasha(message))}><Sparkles size={17} />Ask Sasha</button>
                 {isText && <button type="button" role="menuitem" onClick={act(() => { void navigator.clipboard.writeText(isWritten(meta, message.content) ? draftPlainText(message.content) : message.content).then(() => toast.success('Copied')).catch(() => toast.error('Could not copy.')); })}><Copy size={17} />Copy</button>}
                 {isText && hasProject && <><button type="button" role="menuitem" onClick={act(() => onTask(message))}><CheckSquare size={17} />Add to tasks</button>
                     <button type="button" role="menuitem" onClick={act(() => onWriting(message))}><FileText size={17} />Add to writing</button></>}
-                {mine && <button type="button" role="menuitem" className="chat-danger" onClick={act(() => onDelete(message))}><Trash2 size={17} />Delete</button>}
+                {asked && <button type="button" role="menuitem" className="chat-danger" onClick={act(() => onDelete(message))}><Trash2 size={17} />Delete</button>}
             </div>}
         </div>
     </div>;
