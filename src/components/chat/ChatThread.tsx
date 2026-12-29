@@ -207,6 +207,8 @@ export default function ChatThread({ chatId, docked = false }: { chatId: number;
 
     const alone = isPrivateChat(chat), group = chat.type === 'group' && !alone;
     const title = chatTitle(chat);
+    /** A group shows who is in it rather than an icon. */
+    const faces = group ? (chat.participants || []).filter(person => person.id !== me) : [];
     const people = new Map((chat.participants || []).map(person => [person.id, person]));
     const otherReads = (chat.participants || []).filter(person => person.id !== me).map(person => chatTime(person.last_read_at));
     const readUntil = otherReads.length ? Math.min(...otherReads) : 0;
@@ -246,7 +248,8 @@ export default function ChatThread({ chatId, docked = false }: { chatId: number;
         <div ref={top} className="chat-top"><div className="chat-island">
         <header className="chat-head">
             <button type="button" className="chat-icon chat-back" aria-label="Back to chats" onClick={() => navigate('/chats')}><ArrowLeft size={21} /></button>
-            <button type="button" className="chat-head-main" onClick={() => setPanel('info')}><ChatAvatar photo={chat?.otherUser?.avatar_url} name={title} kind={!group && !alone ? 'person' : group ? 'group' : projects.length ? 'project' : 'section'} size={40} /><span><strong>{title}</strong><small data-typing={!!typing || undefined}>{subtitle}</small></span></button>
+            <button type="button" className="chat-head-main" onClick={() => setPanel('info')}>{faces.length ? <span className="chat-faces" aria-hidden="true">{faces.slice(0, 3).map(person => <ChatAvatar key={person.id} photo={person.avatar_url} name={personName(person)} size={42} />)}</span>
+                : <ChatAvatar photo={chat?.otherUser?.avatar_url} name={title} kind={!group && !alone ? 'person' : group ? 'group' : projects.length ? 'project' : 'section'} size={46} />}<span className="chat-head-text"><strong>{title}</strong><small data-typing={!!typing || undefined}>{subtitle}</small></span></button>
             <AskSasha chatId={chatId} unread={missed} onWrite={onWrite} />
             {docked ? <button type="button" className="chat-icon" title="Hide chat" aria-label="Hide chat" onClick={() => useChats.getState().setDockOpen(false)}><PanelLeftClose size={19} /></button>
                 : <button type="button" className="chat-icon" title="Chat info" aria-label="Chat info" onClick={() => setPanel('info')}><Info size={20} /></button>}
@@ -258,7 +261,7 @@ export default function ChatThread({ chatId, docked = false }: { chatId: number;
                     : nameOf(current) !== title && <strong title={nameOf(current)}>{nameOf(current)}</strong>}
                 {!docked && <nav aria-label={`Open ${nameOf(current)}`}>{PROJECT_TOOLS.map(item => <button key={item.id} type="button" onClick={() => openTool(item.id, current.ref)}>{item.label}</button>)}</nav>}
                 <button type="button" className="chat-icon" title="Add a project" aria-label="Add a project" onClick={() => setPanel('project')}><Plus size={18} /></button>
-            </> : <button type="button" className="chat-text-button" onClick={() => setPanel('project')}><FolderPlus size={16} />Add a project to use writing, flow, tasks and more</button>}
+            </> : <button type="button" className="chat-text-button" onClick={() => setPanel('project')}><FolderPlus size={16} />Add a project</button>}
         </div>}
         </div></div>
         <div ref={scroller} className="chat-messages" onScroll={onScroll} role="log" aria-label="Messages" aria-live="polite" tabIndex={0}>

@@ -18,7 +18,7 @@ export default function AskSasha({ chatId, unread, onWrite }: { chatId: number; 
     const pick = (work: () => void) => () => { setOpen(false); work(); };
     const left = open ? sashaBridge.current?.remaining() : null;
     return <div ref={root} className="chat-ask">
-        <button type="button" className="chat-icon" title="Ask Sasha" aria-label="Ask Sasha" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(value => !value)}><Sparkles size={20} /></button>
+        <button type="button" className="chat-ask-open" title="Ask Sasha" aria-label="Ask Sasha" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(value => !value)}><Sparkles size={18} /><span>Ask Sasha</span></button>
         {open && <div className="chat-menu" role="menu">
             {unread > 0 && <button type="button" role="menuitem" disabled={asking} onClick={pick(() => void ask(chatId, { ask: 'Catch me up on the messages marked (new).', unread }))}><MessageCircle size={18} />Catch me up</button>}
             <button type="button" role="menuitem" disabled={asking} onClick={pick(() => void ask(chatId, { ask: 'Summarise this chat.' }))}><ListChecks size={18} />Summarise this chat</button>
